@@ -36,22 +36,3 @@ target_link_libraries(klee_vk_bridge PRIVATE
     log
     dl
 )
-
-# Pure-C Proxy Vulkan HAL for Zero-APK Root injection (no C++ runtime dependency in sphal)
-add_library(klee_vk_proxy_hal SHARED
-    klee_vk_proxy_hal.c
-)
-
-target_compile_options(klee_vk_proxy_hal PRIVATE
-    "-O2"
-    "-fvisibility=hidden"
-)
-
-target_link_options(klee_vk_proxy_hal PRIVATE
-    "-Wl,-z,max-page-size=16384"
-)
-
-target_link_libraries(klee_vk_proxy_hal PRIVATE
-    log
-    dl
-)

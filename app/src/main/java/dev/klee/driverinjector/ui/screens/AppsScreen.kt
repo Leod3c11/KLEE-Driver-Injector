@@ -66,8 +66,6 @@ fun AppsScreen(
     busy: Boolean,
     onToggleForceNoRoot: (Boolean) -> Unit,
     onRecheckRoot: () -> Unit,
-    onSyncProxyHal: () -> Unit,
-    onDeactivateProxyHal: () -> Unit,
     onLoadApps: () -> Unit,
     onDetectApi: (String) -> Unit,
     onSaveRule: (AppDriverRule) -> Unit,
@@ -98,7 +96,7 @@ fun AppsScreen(
     ) {
         SectionHeader(
             title = "KLEE Driver Injector",
-            subtitle = "Drivers Vulkan (PanVK / Turnip / Wrapper) · Sem Zygisk",
+            subtitle = "Injeção de drivers Vulkan (PanVK / Turnip) · Sem Zygisk",
             trailing = {
                 FilledTonalButton(
                     onClick = {
@@ -141,65 +139,21 @@ fun AppsScreen(
                     }
                     Column {
                         Text(
-                            if (effectiveRoot) "Modo Root · Zero-APK (Proxy HAL)" else "Modo Sem Root (APK Embutido)",
+                            if (effectiveRoot) "Modo Root (Automático)" else "Modo Sem Root (Universal)",
                             color = InjectorColors.TextPrimary,
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
-                            if (effectiveRoot) {
-                                systemStatus.proxyHalDetail.ifBlank { systemStatus.rootDetail }
-                            } else {
-                                "Embute o driver .zip no APK e instala via Android PackageInstaller"
-                            },
+                            if (effectiveRoot) systemStatus.rootDetail
+                            else "Embute o driver .zip no APK e instala via Android PackageInstaller",
                             color = InjectorColors.TextSecondary,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
-                StatusPill(
-                    text = when {
-                        effectiveRoot && systemStatus.proxyHalMounted -> "PROXY ON"
-                        effectiveRoot -> "ZERO-APK"
-                        else -> "NO-ROOT"
-                    },
-                    color = modeAccent
-                )
+                StatusPill(if (effectiveRoot) "ROOT" else "NO-ROOT", modeAccent)
             }
             if (systemStatus.hasRoot) {
-                if (effectiveRoot) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        FilledTonalButton(
-                            onClick = onSyncProxyHal,
-                            enabled = !busy,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = InjectorColors.Success.copy(alpha = 0.16f),
-                                contentColor = InjectorColors.Success
-                            )
-                        ) {
-                            Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                if (systemStatus.proxyHalMounted) "Sincronizar Regras" else "Ativar Proxy HAL",
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
-                        }
-                        if (systemStatus.proxyHalMounted) {
-                            OutlinedButton(
-                                onClick = onDeactivateProxyHal,
-                                enabled = !busy,
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text("Desativar", maxLines = 1)
-                            }
-                        }
-                    }
-                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -220,7 +174,7 @@ fun AppsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        "Usa KernelSU/Magisk? Conceda Root ao app e toque em Revalidar para Zero-APK.",
+                        "Usa KernelSU/Magisk? Conceda Root ao app e toque em Revalidar para modo 1-toque.",
                         color = InjectorColors.TextMuted,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.weight(1f).padding(end = 8.dp)
@@ -323,13 +277,7 @@ fun AppsScreen(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (effectiveRoot && !isPatched && driverDisplay != null) {
-                            StatusPill(
-                                if (systemStatus.proxyHalMounted) "Zero-APK ✓" else "Zero-APK",
-                                InjectorColors.Success
-                            )
-                        }
-                        if (isPatched) StatusPill("APK-Patch ✓", InjectorColors.Success)
+                        if (isPatched) StatusPill("Injetado ✓", InjectorColors.Success)
                         if (api != null) {
                             val label = when (api.kind) {
                                 GraphicsApiKind.VULKAN_NATIVE -> "API: Vulkan${if (api.runtimeConfirmed) " ✓" else ""}"
@@ -345,7 +293,7 @@ fun AppsScreen(
                     }
 
                     if (effectiveRoot) {
-                        // Root Mode: Direct Zero-APK Proxy Vulkan HAL launch (NO APK modification!)
+                        // Root Mode Actions: 1-tap Launch + Verify + Inject/Update/Restore
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -356,17 +304,13 @@ fun AppsScreen(
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (driverDisplay != null) InjectorColors.Success else InjectorColors.Primary,
+                                    containerColor = if (isPatched && driverDisplay != null) InjectorColors.Success else InjectorColors.Primary,
                                     contentColor = Color.Black
                                 )
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(
-                                    if (driverDisplay != null) "Lançar (Zero-APK)" else "Abrir",
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1
-                                )
+                                Text(if (isPatched) "Lançar" else "Abrir", fontWeight = FontWeight.SemiBold)
                             }
                             OutlinedButton(
                                 onClick = { onVerifyNow(rule) },
@@ -379,16 +323,52 @@ fun AppsScreen(
                             }
                         }
 
-                        if (isPatched && hasBackup) {
-                            OutlinedButton(
-                                onClick = { confirmRestoreRule = rule },
+                        if (!isPatched) {
+                            FilledTonalButton(
+                                onClick = { confirmInjectRule = rule },
                                 enabled = !busy,
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp)
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = InjectorColors.Vulkan.copy(alpha = 0.16f),
+                                    contentColor = InjectorColors.Vulkan
+                                )
                             ) {
-                                Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(17.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Restaurar APK Original (para usar Zero-APK)", maxLines = 1)
+                                Text("Injetar Driver (Root · 1 Toque)", fontWeight = FontWeight.SemiBold)
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilledTonalButton(
+                                    onClick = { confirmInjectRule = rule },
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = InjectorColors.Vulkan.copy(alpha = 0.16f),
+                                        contentColor = InjectorColors.Vulkan
+                                    )
+                                ) {
+                                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Atualizar", maxLines = 1)
+                                }
+                                if (hasBackup) {
+                                    OutlinedButton(
+                                        onClick = { confirmRestoreRule = rule },
+                                        enabled = !busy,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Restaurar", maxLines = 1)
+                                    }
+                                }
                             }
                         }
                     } else {

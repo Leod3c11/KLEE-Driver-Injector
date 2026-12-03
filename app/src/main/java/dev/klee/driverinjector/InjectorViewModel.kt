@@ -245,7 +245,6 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     // ---------- App Rules ----------
 
     fun saveRule(rule: AppDriverRule) = runTask {
-        val ctx = getApplication<Application>().applicationContext
         val updated = (_rules.value.filterNot { it.packageName == rule.packageName } + rule)
             .sortedBy { it.appLabel.lowercase() }
         settingsStore.saveRules(updated)
@@ -256,27 +255,13 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         } else {
             if (rule.forceVulkanAngle) "ANGLE: use botão 'Copiar ADB' no modo Sem Root" else "ANGLE OFF"
         }
-        var proxyNote = ""
-        if (isEffectiveRootMode() && (_systemStatus.value.proxyHalMounted || rule.vulkanDriverId != "SYSTEM")) {
-            val res = withContext(Dispatchers.IO) {
-                DriverInjectorEngine.syncLiveProxyRoot(ctx, updated, _drivers.value, shell)
-            }
-            proxyNote = " | $res"
-            _systemStatus.value = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell) }
-        }
-        recordLog("Salvar Regra (${rule.appLabel})", "driver=${rule.vulkanDriverId}, angle=${rule.forceVulkanAngle} | $angleNote$proxyNote", proxyNote.contains("Erro"))
+        recordLog("Salvar Regra (${rule.appLabel})", "driver=${rule.vulkanDriverId}, angle=${rule.forceVulkanAngle} | $angleNote", false)
         detectGraphicsApiForPackage(rule.packageName)
         refreshPatchedStates()
-        val okMsg = if (proxyNote.contains("OK ")) {
-            "Regra salva e sincronizada via Proxy HAL (Zero-APK) para ${rule.appLabel}!"
-        } else {
-            "Regra salva para ${rule.appLabel}!"
-        }
-        showInfo(okMsg)
+        showInfo("Regra salva para ${rule.appLabel}!")
     }
 
     fun deleteRule(packageName: String) = runTask {
-        val ctx = getApplication<Application>().applicationContext
         val removed = _rules.value.firstOrNull { it.packageName == packageName }
         val updated = _rules.value.filterNot { it.packageName == packageName }
         settingsStore.saveRules(updated)
@@ -284,46 +269,10 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         if (removed?.forceVulkanAngle == true && shell.rootCheck()) {
             withContext(Dispatchers.IO) { DriverInjectorEngine.applyAngleRoot(packageName, false, shell) }
         }
-        if (isEffectiveRootMode() && _systemStatus.value.proxyHalMounted) {
-            withContext(Dispatchers.IO) { DriverInjectorEngine.syncLiveProxyRoot(ctx, updated, _drivers.value, shell) }
-            _systemStatus.value = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell) }
-        }
         showInfo("App removido${removed?.let { ": ${it.appLabel}" } ?: ""}.")
     }
 
-    // ---------- Root Zero-APK Proxy Vulkan HAL ----------
-
-    fun syncProxyHalRoot() = runTask {
-        val ctx = getApplication<Application>().applicationContext
-        try {
-            _progressText.value = "Sincronizando Proxy Vulkan HAL (Zero-APK)..."
-            val res = withContext(Dispatchers.IO) {
-                DriverInjectorEngine.syncLiveProxyRoot(
-                    context = ctx,
-                    rules = _rules.value,
-                    drivers = _drivers.value,
-                    shell = shell,
-                    onProgress = { _progressText.value = it }
-                )
-            }
-            _systemStatus.value = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell) }
-            val isErr = !res.startsWith("OK")
-            recordLog("Ativar Proxy HAL (Zero-APK)", res, isErr)
-            _feedback.value = UiFeedback(text = res, isError = isErr)
-        } finally {
-            _progressText.value = null
-        }
-    }
-
-    fun deactivateProxyHalRoot() = runTask {
-        val res = withContext(Dispatchers.IO) { DriverInjectorEngine.deactivateLiveProxyRoot(shell) }
-        _systemStatus.value = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell) }
-        val isErr = !res.startsWith("OK")
-        recordLog("Desativar Proxy HAL", res, isErr)
-        _feedback.value = UiFeedback(text = res, isError = isErr)
-    }
-
-    // ---------- Root Legacy APK Patch / Restore / Launch / Verify ----------
+    // ---------- Root Injection / Restore / Launch / Verify ----------
 
     fun injectAppRoot(rule: AppDriverRule) = runTask {
         val ctx = getApplication<Application>().applicationContext
@@ -342,7 +291,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
             }
             refreshPatchedStatesInternal(ctx)
             val isErr = !res.startsWith("OK")
-            recordLog("Injetar APK (${rule.appLabel})", res, isErr)
+            recordLog("Injetar Driver (${rule.appLabel})", res, isErr)
             _feedback.value = UiFeedback(text = res, isError = isErr)
         } finally {
             _progressText.value = null
@@ -378,29 +327,16 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
             val angleRes = withContext(Dispatchers.IO) {
                 DriverInjectorEngine.applyAngleRoot(rule.packageName, rule.forceVulkanAngle, shell)
             }
-            // If this app was previously APK-patched, quietly neutralize its legacy AdrenoTools config
-            // (if its data dir exists) so Zero-APK Proxy Vulkan HAL is the sole driver loader.
             if (_patchedPackages.value.contains(rule.packageName)) {
-                withContext(Dispatchers.IO) {
-                    runCatching { DriverInjectorEngine.stageDriverConfigRoot(rule.packageName, null, shell) }
+                val stageRes = withContext(Dispatchers.IO) {
+                    DriverInjectorEngine.stageDriverConfigRoot(rule.packageName, driver, shell)
                 }
-            }
-            if (driver != null || _systemStatus.value.proxyHalMounted) {
-                _progressText.value = "Preparando Proxy Vulkan HAL (Zero-APK)..."
-                try {
-                    val syncRes = withContext(Dispatchers.IO) {
-                        DriverInjectorEngine.syncLiveProxyRoot(ctx, _rules.value, _drivers.value, shell)
-                    }
-                    _systemStatus.value = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell) }
-                    recordLog("Proxy HAL (${rule.appLabel})", syncRes, !syncRes.startsWith("OK"))
-                    if (!syncRes.startsWith("OK")) error(syncRes)
-                } finally {
-                    _progressText.value = null
-                }
+                recordLog("Configurar Driver (${rule.appLabel})", stageRes, !stageRes.startsWith("OK"))
+                if (!stageRes.startsWith("OK")) error(stageRes)
             }
             val launchRes = withContext(Dispatchers.IO) { DriverInjectorEngine.launchAppClean(ctx, rule.packageName, shell) }
             val isErr = !launchRes.startsWith("OK")
-            val msg = "${rule.appLabel} aberto (${driver?.name ?: "Padrão do Sistema"}${if (rule.forceVulkanAngle) " + ANGLE" else ""} · Zero-APK)"
+            val msg = "${rule.appLabel} aberto (${driver?.name ?: "Padrão do Sistema"}${if (rule.forceVulkanAngle) " + ANGLE" else ""})"
             recordLog("Lançar ${rule.appLabel}", "$msg | $angleRes | $launchRes", isErr)
             _feedback.value = UiFeedback(text = if (isErr) launchRes else msg, isError = isErr)
             if (!isErr) startPostLaunchVerification(rule, driver)
