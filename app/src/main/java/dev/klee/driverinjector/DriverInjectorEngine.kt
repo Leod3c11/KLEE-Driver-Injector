@@ -185,13 +185,21 @@ object DriverInjectorEngine {
         val innerScript = buildString {
             append("set -e; ")
             append("HW_DIR='/vendor/lib64/hw'; ")
-            append("if [ -f '$PROXY_STAGE_DIR/.klee_proxy_mounted' ]; then ")
+            append("if [ -f '$PROXY_STAGE_DIR/.klee_proxy_mounted' ] && grep -q 'PROXY_VER=\"2\"' '$PROXY_STAGE_DIR/.klee_proxy_mounted' 2>/dev/null; then ")
             append("  . '$PROXY_STAGE_DIR/.klee_proxy_mounted'; ")
             append("else ")
-            append("  if ! ls \"\$HW_DIR\"/vulkan.*.so >/dev/null 2>&1; then ")
-            append("    if ls /odm/lib64/hw/vulkan.*.so >/dev/null 2>&1; then HW_DIR='/odm/lib64/hw'; fi; ")
+            // Clean up any older v1 mount if present before creating v2 mount
+            append("  if [ -f '$PROXY_STAGE_DIR/.klee_proxy_mounted' ]; then ")
+            append("    . '$PROXY_STAGE_DIR/.klee_proxy_mounted' 2>/dev/null || true; ")
+            append("    umount -l \"\$HW_DIR\" 2>/dev/null || true; ")
+            append("    umount -l '$PROXY_STAGE_DIR' 2>/dev/null || true; ")
+            append("    umount -l '$PROXY_ORIG_DIR' 2>/dev/null || true; ")
             append("  fi; ")
-            append("  if ! ls \"\$HW_DIR\"/vulkan.*.so >/dev/null 2>&1; then echo 'ERR_NO_VULKAN_HAL_FOUND'; exit 10; fi; ")
+            append("  HW_DIR='/vendor/lib64/hw'; ")
+            append("  if ! ls \"\$HW_DIR\"/vulkan.*.so \"\$HW_DIR\"/*/vulkan.*.so >/dev/null 2>&1; then ")
+            append("    if ls /odm/lib64/hw/vulkan.*.so /odm/lib64/hw/*/vulkan.*.so >/dev/null 2>&1; then HW_DIR='/odm/lib64/hw'; fi; ")
+            append("  fi; ")
+            append("  if ! ls \"\$HW_DIR\"/vulkan.*.so \"\$HW_DIR\"/*/vulkan.*.so >/dev/null 2>&1; then echo 'ERR_NO_VULKAN_HAL_FOUND'; exit 10; fi; ")
             append("  HW_DIR_CTX=\$(ls -Zd \"\$HW_DIR\" 2>/dev/null | awk '{print \$1}'); ")
             append("  [ -z \"\$HW_DIR_CTX\" ] && HW_DIR_CTX='u:object_r:vendor_file:s0'; ")
             append("  HAL_FILE_CTX='u:object_r:same_process_hal_file:s0'; ")
@@ -210,7 +218,19 @@ object DriverInjectorEngine {
             append("        HALS_LIST=\"\$HALS_LIST \$base\"; ")
             append("        if [ -L \"\$entry\" ]; then ")
             append("          real_t=\$(realpath \"\$HW_DIR/\$base\" 2>/dev/null || readlink -f \"\$HW_DIR/\$base\" 2>/dev/null || true); ")
-            append("          if [ -n \"\$real_t\" ] && [ -z \"\$STOCK_PATH\" ]; then STOCK_PATH=\"\$real_t\"; fi; ")
+            append("          case \"\$real_t\" in ")
+            append("            \"\$HW_DIR\"/*) ")
+            append("              rel_t=\"\${real_t#\$HW_DIR/}\"; ")
+            append("              if [ -f '$PROXY_ORIG_DIR/'\"\$rel_t\" ] && [ -z \"\$STOCK_PATH\" ]; then ")
+            append("                : > '$PROXY_STAGE_DIR/klee_stock_vulkan.so'; ")
+            append("                mount --bind '$PROXY_ORIG_DIR/'\"\$rel_t\" '$PROXY_STAGE_DIR/klee_stock_vulkan.so'; ")
+            append("                STOCK_PATH=\"\$HW_DIR/klee_stock_vulkan.so\"; ")
+            append("              fi; ")
+            append("              ;; ")
+            append("            /*) ")
+            append("              if [ -n \"\$real_t\" ] && [ -z \"\$STOCK_PATH\" ]; then STOCK_PATH=\"\$real_t\"; fi; ")
+            append("              ;; ")
+            append("          esac; ")
             append("        else ")
             append("          if [ -z \"\$STOCK_PATH\" ]; then ")
             append("            : > '$PROXY_STAGE_DIR/klee_stock_vulkan.so'; ")
@@ -229,8 +249,52 @@ object DriverInjectorEngine {
             append("          ectx=\$(ls -Zd \"\$entry\" 2>/dev/null | awk '{print \$1}'); ")
             append("          [ -n \"\$ectx\" ] && chcon -h \"\$ectx\" \"$PROXY_STAGE_DIR/\$base\" 2>/dev/null || true; ")
             append("        elif [ -d \"\$entry\" ]; then ")
-            append("          mkdir -p \"$PROXY_STAGE_DIR/\$base\"; ")
-            append("          mount --rbind \"\$entry\" \"$PROXY_STAGE_DIR/\$base\"; ")
+            append("          if ls \"\$entry\"/vulkan.*.so >/dev/null 2>&1; then ")
+            append("            sctx=\$(ls -Zd \"\$entry\" 2>/dev/null | awk '{print \$1}'); ")
+            append("            [ -z \"\$sctx\" ] && sctx=\"\$HW_DIR_CTX\"; ")
+            append("            mkdir -p \"$PROXY_STAGE_DIR/\$base\"; ")
+            append("            chmod 755 \"$PROXY_STAGE_DIR/\$base\"; ")
+            append("            chcon \"\$sctx\" \"$PROXY_STAGE_DIR/\$base\" 2>/dev/null || true; ")
+            append("            for sub in \"\$entry\"/*; do ")
+            append("              [ -e \"\$sub\" ] || [ -L \"\$sub\" ] || continue; ")
+            append("              sbase=\$(basename \"\$sub\"); ")
+            append("              case \"\$sbase\" in ")
+            append("                vulkan.*.so) ")
+            append("                  HALS_LIST=\"\$HALS_LIST \$base/\$sbase\"; ")
+            append("                  if [ -z \"\$STOCK_PATH\" ]; then ")
+            append("                    if [ -L \"\$sub\" ]; then ")
+            append("                      sreal=\$(realpath \"\$HW_DIR/\$base/\$sbase\" 2>/dev/null || readlink -f \"\$HW_DIR/\$base/\$sbase\" 2>/dev/null || true); ")
+            append("                      [ -n \"\$sreal\" ] && STOCK_PATH=\"\$sreal\"; ")
+            append("                    else ")
+            append("                      : > '$PROXY_STAGE_DIR/klee_stock_vulkan.so'; ")
+            append("                      mount --bind \"\$sub\" '$PROXY_STAGE_DIR/klee_stock_vulkan.so'; ")
+            append("                      STOCK_PATH=\"\$HW_DIR/klee_stock_vulkan.so\"; ")
+            append("                    fi; ")
+            append("                  fi; ")
+            append("                  cp -f '$proxySoPath' \"$PROXY_STAGE_DIR/\$base/\$sbase\"; ")
+            append("                  chmod 644 \"$PROXY_STAGE_DIR/\$base/\$sbase\"; ")
+            append("                  chcon \"\$HAL_FILE_CTX\" \"$PROXY_STAGE_DIR/\$base/\$sbase\" 2>/dev/null || true; ")
+            append("                  ;; ")
+            append("                *) ")
+            append("                  if [ -L \"\$sub\" ]; then ")
+            append("                    slnk=\$(readlink \"\$sub\"); ")
+            append("                    ln -s \"\$slnk\" \"$PROXY_STAGE_DIR/\$base/\$sbase\"; ")
+            append("                    sectx=\$(ls -Zd \"\$sub\" 2>/dev/null | awk '{print \$1}'); ")
+            append("                    [ -n \"\$sectx\" ] && chcon -h \"\$sectx\" \"$PROXY_STAGE_DIR/\$base/\$sbase\" 2>/dev/null || true; ")
+            append("                  elif [ -d \"\$sub\" ]; then ")
+            append("                    mkdir -p \"$PROXY_STAGE_DIR/\$base/\$sbase\"; ")
+            append("                    mount --rbind \"\$sub\" \"$PROXY_STAGE_DIR/\$base/\$sbase\"; ")
+            append("                  elif [ -f \"\$sub\" ]; then ")
+            append("                    : > \"$PROXY_STAGE_DIR/\$base/\$sbase\"; ")
+            append("                    mount --bind \"\$sub\" \"$PROXY_STAGE_DIR/\$base/\$sbase\"; ")
+            append("                  fi; ")
+            append("                  ;; ")
+            append("              esac; ")
+            append("            done; ")
+            append("          else ")
+            append("            mkdir -p \"$PROXY_STAGE_DIR/\$base\"; ")
+            append("            mount --rbind \"\$entry\" \"$PROXY_STAGE_DIR/\$base\"; ")
+            append("          fi; ")
             append("        elif [ -f \"\$entry\" ]; then ")
             append("          : > \"$PROXY_STAGE_DIR/\$base\"; ")
             append("          mount --bind \"\$entry\" \"$PROXY_STAGE_DIR/\$base\"; ")
@@ -241,7 +305,7 @@ object DriverInjectorEngine {
             append("  mkdir -p '$PROXY_STAGE_DIR/klee_drivers'; ")
             append("  chmod 755 '$PROXY_STAGE_DIR/klee_drivers'; ")
             append("  chcon \"\$HW_DIR_CTX\" '$PROXY_STAGE_DIR/klee_drivers' 2>/dev/null || true; ")
-            append("  printf 'HW_DIR=\"%s\"\\nSTOCK_PATH=\"%s\"\\nHW_DIR_CTX=\"%s\"\\nHAL_FILE_CTX=\"%s\"\\nHALS=\"%s\"\\n' \"\$HW_DIR\" \"\$STOCK_PATH\" \"\$HW_DIR_CTX\" \"\$HAL_FILE_CTX\" \"\$HALS_LIST\" > '$PROXY_STAGE_DIR/.klee_proxy_mounted'; ")
+            append("  printf 'PROXY_VER=\"2\"\\nHW_DIR=\"%s\"\\nSTOCK_PATH=\"%s\"\\nHW_DIR_CTX=\"%s\"\\nHAL_FILE_CTX=\"%s\"\\nHALS=\"%s\"\\n' \"\$HW_DIR\" \"\$STOCK_PATH\" \"\$HW_DIR_CTX\" \"\$HAL_FILE_CTX\" \"\$HALS_LIST\" > '$PROXY_STAGE_DIR/.klee_proxy_mounted'; ")
             append("  chmod 644 '$PROXY_STAGE_DIR/.klee_proxy_mounted'; ")
             append("  chcon \"\$HAL_FILE_CTX\" '$PROXY_STAGE_DIR/.klee_proxy_mounted' 2>/dev/null || true; ")
             append("  mount --rbind '$PROXY_STAGE_DIR' \"\$HW_DIR\"; ")
@@ -254,7 +318,7 @@ object DriverInjectorEngine {
             append("chmod 644 '$PROXY_STAGE_DIR/.klee_rules.tmp'; ")
             append("chcon \"\$HAL_FILE_CTX\" '$PROXY_STAGE_DIR/.klee_rules.tmp' 2>/dev/null || true; ")
             append("mv -f '$PROXY_STAGE_DIR/.klee_rules.tmp' '$PROXY_STAGE_DIR/klee_rules.conf'; ")
-            append("echo \"MOUNT_OK|HW=\$HW_DIR|STOCK=\$STOCK_PATH|RULES=${activeCustomRules.size}\" ")
+            append("echo \"MOUNT_OK|HW=\$HW_DIR|STOCK=\$STOCK_PATH|HALS=\$HALS_LIST|RULES=${activeCustomRules.size}\" ")
         }
 
         // Write inner script to a temp root script file so quoting across nsenter is 100% immune to escaping bugs
@@ -266,15 +330,16 @@ object DriverInjectorEngine {
             append("chmod 700 '${scriptFile.absolutePath}'; ")
             append("out=\$(run_ns 1 /system/bin/sh '${scriptFile.absolutePath}' 2>&1); rc=\$?; ")
             append("if [ \"\$rc\" -ne 0 ]; then rm -f '${scriptFile.absolutePath}' 2>/dev/null || true; echo \"\$out\"; exit \$rc; fi; ")
-            // Ensure zygote64 (and zygote) also see the mount & latest rules even if their mount namespace is MS_PRIVATE
+            // Ensure zygote64, zygote, and pre-forked usap64/usap32 also see the v2 mount & latest rules
             append("HW_DIR='/vendor/lib64/hw'; ")
             append("if run_ns 1 test -f '$PROXY_STAGE_DIR/.klee_proxy_mounted'; then ")
             append("  HW_DIR=\$(run_ns 1 /system/bin/sh -c '. $PROXY_STAGE_DIR/.klee_proxy_mounted && printf \"%s\" \"\$HW_DIR\"'); ")
             append("fi; ")
             append("z_bound=0; ")
-            append("for zname in zygote64 zygote; do ")
+            append("for zname in zygote64 zygote usap64 usap32; do ")
             append("  for zpid in \$(pidof \"\$zname\" 2>/dev/null); do ")
-            append("    if ! run_ns \"\$zpid\" test -f \"\$HW_DIR/.klee_proxy_mounted\" 2>/dev/null; then ")
+            append("    if ! run_ns \"\$zpid\" grep -q 'PROXY_VER=\"2\"' \"\$HW_DIR/.klee_proxy_mounted\" 2>/dev/null; then ")
+            append("      run_ns \"\$zpid\" umount -l \"\$HW_DIR\" 2>/dev/null || true; ")
             append("      if run_ns \"\$zpid\" test -f '$PROXY_STAGE_DIR/.klee_proxy_mounted' 2>/dev/null; then ")
             append("        run_ns \"\$zpid\" mount --rbind '$PROXY_STAGE_DIR' \"\$HW_DIR\" 2>/dev/null && z_bound=\$((z_bound + 1)) || true; ")
             append("      else ")
@@ -307,7 +372,7 @@ object DriverInjectorEngine {
             append("if run_ns 1 test -f '$PROXY_STAGE_DIR/.klee_proxy_mounted' 2>/dev/null; then ")
             append("  HW_DIR=\$(run_ns 1 /system/bin/sh -c '. $PROXY_STAGE_DIR/.klee_proxy_mounted && printf \"%s\" \"\$HW_DIR\"'); ")
             append("fi; ")
-            append("for zname in zygote64 zygote; do ")
+            append("for zname in zygote64 zygote usap64 usap32; do ")
             append("  for zpid in \$(pidof \"\$zname\" 2>/dev/null); do ")
             append("    if run_ns \"\$zpid\" test -f \"\$HW_DIR/.klee_proxy_mounted\" 2>/dev/null; then ")
             append("      run_ns \"\$zpid\" umount -l \"\$HW_DIR\" 2>/dev/null || true; ")
@@ -790,17 +855,19 @@ object DriverInjectorEngine {
             "    cnt=\$((cnt + 1)); [ \"\$cnt\" -ge 3 ] && break; " +
             "  done; " +
             "  if [ -n \"\$main_pid\" ]; then " +
+            "    grep -E '/vendor/lib64/hw|/odm/lib64/hw' \"/proc/\$main_pid/mountinfo\" 2>/dev/null | head -n 4 | sed 's/^/LOG|MNT: /'; " +
             "    logcat -d -t 3000 --pid=\"\$main_pid\" 2>/dev/null | " +
             "      grep -iE 'KLEE-ProxyHAL|KLEE-Bootstrap|KLEE-Bridge|KLEE-Hooks|hook_impl|adrenotools|vulkan|panvk|panfrost|turnip|mesa|dlopen|angle|avc|denied|fatal|sigsegv|sigabrt|VK_ERROR' | " +
             "      tail -n 30 | sed 's/^/LOG|/'; " +
             "  fi; " +
-            "fi; " +
-            "logcat -b crash -d -t 200 2>/dev/null | " +
-            "  awk -v pkg='$packageName' 'BEGIN { keep=0; buf=\"\"; last=\"\" } " +
-            "    /FATAL EXCEPTION:|\\*\\*\\* \\*\\*\\* \\*\\*\\*/ { if (keep && buf != \"\") last = buf; buf = \$0 \"\\n\"; keep = 0; next } " +
-            "    { buf = buf \$0 \"\\n\"; if (index(\$0, pkg) > 0) keep = 1 } " +
-            "    END { if (keep && buf != \"\") last = buf; printf \"%s\", last }' | " +
-            "  tail -n 35 | sed 's/^/GLOG|/' " +
+            "else " +
+            "  logcat -b crash -d -t 200 2>/dev/null | " +
+            "    awk -v pkg='$packageName' 'BEGIN { keep=0; buf=\"\"; last=\"\" } " +
+            "      /FATAL EXCEPTION:|\\*\\*\\* \\*\\*\\* \\*\\*\\*/ { if (keep && buf != \"\") last = buf; buf = \$0 \"\\n\"; keep = 0; next } " +
+            "      { buf = buf \$0 \"\\n\"; if (index(\$0, pkg) > 0) keep = 1 } " +
+            "      END { if (keep && buf != \"\") last = buf; printf \"%s\", last }' | " +
+            "    tail -n 35 | sed 's/^/GLOG|/'; " +
+            "fi " +
             ")"
 
         val r = shell.runReadOnly(script)
@@ -907,7 +974,7 @@ object DriverInjectorEngine {
         lastVerification: VulkanVerificationResult?,
         logs: List<ActionLogEntry>
     ): String = buildString {
-        appendLine("=== KLEE Driver Injector v1.1.1 - Relatório de Diagnóstico ===")
+        appendLine("=== KLEE Driver Injector v1.1.2 - Relatório de Diagnóstico ===")
         appendLine("Dispositivo: ${status.deviceModel} (${status.hardwareSoc})")
         appendLine("Sistema: ${status.androidVersion}")
         appendLine("Modo: ${status.rootDetail}")
@@ -953,7 +1020,7 @@ object DriverInjectorEngine {
         logs.forEach { l ->
             appendLine("[${if (l.isError) "ERR" else "OK "} ${l.timestamp}] ${l.action} => ${l.detail}")
         }
-        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.1.0 ===")
+        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.1.2 ===")
     }
 
     // ---------- Internal Root Install Helpers ----------
