@@ -162,6 +162,8 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                         busy = busy,
                         onToggleForceNoRoot = vm::setForceNoRootMode,
                         onRecheckRoot = vm::recheckRoot,
+                        onSyncProxyHal = vm::syncProxyHalRoot,
+                        onDeactivateProxyHal = vm::deactivateProxyHalRoot,
                         onLoadApps = vm::loadInstalledApps,
                         onDetectApi = vm::detectGraphicsApiForPackage,
                         onSaveRule = vm::saveRule,

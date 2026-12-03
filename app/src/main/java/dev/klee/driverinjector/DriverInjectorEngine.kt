@@ -29,6 +29,8 @@ data class NoRootPatchedBundle(
 data class DeviceSystemStatus(
     val hasRoot: Boolean = false,
     val rootDetail: String = "Não detectado (Modo Sem Root ativo)",
+    val proxyHalMounted: Boolean = false,
+    val proxyHalDetail: String = "",
     val deviceModel: String = "${Build.MANUFACTURER} ${Build.MODEL}",
     val androidVersion: String = "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
     val hardwareSoc: String = Build.HARDWARE,
@@ -42,7 +44,17 @@ object DriverInjectorEngine {
 
     private const val BACKUP_ROOT = "/data/adb/klee_driver_injector/apk_backups"
     private const val TMP_CFG_ROOT = "/data/local/tmp/klee_adrenotools"
+    private const val PROXY_STAGE_DIR = "/dev/klee_vk_stage"
+    private const val PROXY_ORIG_DIR = "/dev/klee_vk_orig_hw"
     private val PKG_REGEX = Regex("^[a-zA-Z0-9._]+$")
+
+    private const val NSENTER_RESOLVE_SNIPPET =
+        "NSENTER=''; " +
+        "for b in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do " +
+        "  if [ -x \"\$b\" ] && \"\$b\" nsenter --help >/dev/null 2>&1; then NSENTER=\"\$b nsenter\"; break; fi; " +
+        "done; " +
+        "if [ -z \"\$NSENTER\" ] && command -v nsenter >/dev/null 2>&1; then NSENTER='nsenter'; fi; " +
+        "run_ns() { _p=\"\$1\"; shift; if [ -n \"\$NSENTER\" ]; then \$NSENTER -t \"\$_p\" -m -- \"\$@\"; else \"\$@\"; fi; }; "
 
     // ---------- System Inspection ----------
 
@@ -55,18 +67,29 @@ object DriverInjectorEngine {
             )
         }
         val r = shell.runReadOnly(
-            "printf 'SU|%s\\nVK|%s\\nEGL|%s\\nAPKG|%s\\nAVAL|%s\\n' " +
+            NSENTER_RESOLVE_SNIPPET +
+                "pstat='OFF'; pdet=''; " +
+                "if run_ns 1 test -f '$PROXY_STAGE_DIR/.klee_proxy_mounted' 2>/dev/null; then " +
+                "  pstat='ON'; " +
+                "  pdet=\$(run_ns 1 cat '$PROXY_STAGE_DIR/.klee_proxy_mounted' 2>/dev/null | tr '\\n' ' '); " +
+                "fi; " +
+                "vkhals=\$(run_ns 1 ls /vendor/lib64/hw/vulkan.*.so /odm/lib64/hw/vulkan.*.so 2>/dev/null | tr '\\n' ' '); " +
+                "printf 'SU|%s\\nVK|%s\\nEGL|%s\\nAPKG|%s\\nAVAL|%s\\nPSTAT|%s\\nPDET|%s\\nHALS|%s\\n' " +
                 "\"\$(su -v 2>/dev/null || echo Root)\" " +
                 "\"\$(getprop ro.hardware.vulkan 2>/dev/null)\" " +
                 "\"\$(getprop ro.hardware.egl 2>/dev/null)\" " +
                 "\"\$(settings get global angle_gl_driver_selection_pkgs 2>/dev/null)\" " +
-                "\"\$(settings get global angle_gl_driver_selection_values 2>/dev/null)\""
+                "\"\$(settings get global angle_gl_driver_selection_values 2>/dev/null)\" " +
+                "\"\$pstat\" \"\$pdet\" \"\$vkhals\""
         )
         var suVer = "Root Ativo"
         var vkProp = ""
         var eglProp = ""
         var aPkgs = ""
         var aVals = ""
+        var proxyOn = false
+        var proxyDet = ""
+        var vkHals = ""
         r.stdout.forEach { line ->
             when {
                 line.startsWith("SU|") -> suVer = line.removePrefix("SU|").trim().ifBlank { "Root Ativo" }
@@ -74,17 +97,232 @@ object DriverInjectorEngine {
                 line.startsWith("EGL|") -> eglProp = line.removePrefix("EGL|").trim()
                 line.startsWith("APKG|") -> aPkgs = line.removePrefix("APKG|").trim()
                 line.startsWith("AVAL|") -> aVals = line.removePrefix("AVAL|").trim()
+                line.startsWith("PSTAT|") -> proxyOn = line.removePrefix("PSTAT|").trim() == "ON"
+                line.startsWith("PDET|") -> proxyDet = line.removePrefix("PDET|").trim()
+                line.startsWith("HALS|") -> vkHals = line.removePrefix("HALS|").trim()
             }
         }
         val angleSummary = if (aPkgs.isBlank() || aPkgs == "null") "(nenhum)" else "$aPkgs -> $aVals"
+        val finalProxyDetail = when {
+            proxyOn -> "Proxy Vulkan HAL ATIVO ($proxyDet)".trim()
+            vkHals.isNotBlank() -> "HAL detectado: $vkHals (pronto para Zero-APK)"
+            else -> "Pronto para Zero-APK (Proxy Vulkan HAL)"
+        }
         return DeviceSystemStatus(
             hasRoot = true,
-            rootDetail = "Root Ativo ($suVer) · 1-toque & troca instantânea",
+            rootDetail = "Root Ativo ($suVer) · Zero-APK (Proxy Vulkan HAL)",
+            proxyHalMounted = proxyOn,
+            proxyHalDetail = finalProxyDetail,
             roHardwareVulkan = vkProp,
             roHardwareEgl = eglProp,
             angleAvailable = true,
             angleAppsSummary = angleSummary
         )
+    }
+
+    // ---------- Root Mode: Zero-APK Live Proxy Vulkan HAL ----------
+
+    /**
+     * Mounts libklee_vk_proxy_hal.so over /vendor/lib64/hw/vulkan.*.so (in-memory tmpfs, never modifies /vendor)
+     * in both init (PID 1) and zygote64 mount namespaces, then stages custom driver .so files and klee_rules.conf.
+     * Target apps run 100% untouched from Play Store (original APK, original signature, anti-tamper intact).
+     */
+    fun syncLiveProxyRoot(
+        context: Context,
+        rules: List<AppDriverRule>,
+        drivers: List<VulkanDriverPackage>,
+        shell: RootShell,
+        onProgress: ((String) -> Unit)? = null
+    ): String {
+        if (!shell.rootCheck()) error("Acesso root necessário.")
+
+        val proxySo = File(context.applicationInfo.nativeLibraryDir, "libklee_vk_proxy_hal.so")
+        if (!proxySo.exists() || !proxySo.canRead()) {
+            error("Biblioteca libklee_vk_proxy_hal.so ausente em ${context.applicationInfo.nativeLibraryDir}.")
+        }
+        val proxySoPath = proxySo.absolutePath
+        require(proxySoPath.matches(Regex("^[A-Za-z0-9._/@=+-]+$"))) { "Caminho do Proxy HAL inválido." }
+
+        val driverById = drivers.associateBy { it.id }
+        val activeCustomRules = rules.mapNotNull { rule ->
+            if (rule.vulkanDriverId == "SYSTEM" || !rule.packageName.matches(PKG_REGEX)) return@mapNotNull null
+            val drv = driverById[rule.vulkanDriverId] ?: return@mapNotNull null
+            rule.packageName to drv
+        }
+
+        val uniqueDrivers = activeCustomRules.map { it.second }.distinctBy { it.id }
+
+        onProgress?.invoke("Ativando Proxy Vulkan HAL (Zero-APK)...")
+
+        val stageDriversScript = buildString {
+            for (drv in uniqueDrivers) {
+                val safeId = drv.id.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val srcDir = drv.installDir
+                require(srcDir.matches(Regex("^[A-Za-z0-9._/-]+$"))) { "Caminho do driver inválido: $srcDir" }
+                append("mkdir -p '$PROXY_STAGE_DIR/klee_drivers/$safeId' && ")
+                append("chmod 755 '$PROXY_STAGE_DIR/klee_drivers/$safeId' && ")
+                append("chcon \"\$HW_DIR_CTX\" '$PROXY_STAGE_DIR/klee_drivers/$safeId' 2>/dev/null || true; ")
+                append("for s in '$srcDir'/*.so; do ")
+                append("  [ -f \"\$s\" ] || continue; ")
+                append("  bn=\$(basename \"\$s\"); ")
+                append("  cp -f \"\$s\" \"$PROXY_STAGE_DIR/klee_drivers/$safeId/.\$bn.tmp\" && ")
+                append("  chmod 644 \"$PROXY_STAGE_DIR/klee_drivers/$safeId/.\$bn.tmp\" && ")
+                append("  chcon \"\$HAL_FILE_CTX\" \"$PROXY_STAGE_DIR/klee_drivers/$safeId/.\$bn.tmp\" 2>/dev/null || true; ")
+                append("  mv -f \"$PROXY_STAGE_DIR/klee_drivers/$safeId/.\$bn.tmp\" \"$PROXY_STAGE_DIR/klee_drivers/$safeId/\$bn\"; ")
+                append("done; ")
+            }
+        }
+
+        val rulesLinesScript = buildString {
+            for ((pkg, drv) in activeCustomRules) {
+                val safeId = drv.id.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val libName = drv.primaryLibName
+                require(libName.matches(Regex("^[A-Za-z0-9._-]+$"))) { "Nome do driver inválido: $libName" }
+                append("printf '%s=%s/klee_drivers/%s/%s\\n' '$pkg' \"\$HW_DIR\" '$safeId' '$libName' >> '$PROXY_STAGE_DIR/.klee_rules.tmp'; ")
+            }
+        }
+
+        val innerScript = buildString {
+            append("set -e; ")
+            append("HW_DIR='/vendor/lib64/hw'; ")
+            append("if [ -f '$PROXY_STAGE_DIR/.klee_proxy_mounted' ]; then ")
+            append("  . '$PROXY_STAGE_DIR/.klee_proxy_mounted'; ")
+            append("else ")
+            append("  if ! ls \"\$HW_DIR\"/vulkan.*.so >/dev/null 2>&1; then ")
+            append("    if ls /odm/lib64/hw/vulkan.*.so >/dev/null 2>&1; then HW_DIR='/odm/lib64/hw'; fi; ")
+            append("  fi; ")
+            append("  if ! ls \"\$HW_DIR\"/vulkan.*.so >/dev/null 2>&1; then echo 'ERR_NO_VULKAN_HAL_FOUND'; exit 10; fi; ")
+            append("  HW_DIR_CTX=\$(ls -Zd \"\$HW_DIR\" 2>/dev/null | awk '{print \$1}'); ")
+            append("  [ -z \"\$HW_DIR_CTX\" ] && HW_DIR_CTX='u:object_r:vendor_file:s0'; ")
+            append("  HAL_FILE_CTX='u:object_r:same_process_hal_file:s0'; ")
+            append("  STOCK_PATH=''; ")
+            append("  mkdir -p '$PROXY_ORIG_DIR' '$PROXY_STAGE_DIR'; ")
+            append("  mount --bind \"\$HW_DIR\" '$PROXY_ORIG_DIR'; ")
+            append("  mount -t tmpfs -o mode=0755,size=128M tmpfs '$PROXY_STAGE_DIR'; ")
+            append("  chmod 755 '$PROXY_STAGE_DIR'; ")
+            append("  chcon \"\$HW_DIR_CTX\" '$PROXY_STAGE_DIR' 2>/dev/null || true; ")
+            append("  HALS_LIST=''; ")
+            append("  for entry in '$PROXY_ORIG_DIR'/*; do ")
+            append("    [ -e \"\$entry\" ] || [ -L \"\$entry\" ] || continue; ")
+            append("    base=\$(basename \"\$entry\"); ")
+            append("    case \"\$base\" in ")
+            append("      vulkan.*.so) ")
+            append("        HALS_LIST=\"\$HALS_LIST \$base\"; ")
+            append("        if [ -L \"\$entry\" ]; then ")
+            append("          real_t=\$(realpath \"\$HW_DIR/\$base\" 2>/dev/null || readlink -f \"\$HW_DIR/\$base\" 2>/dev/null || true); ")
+            append("          if [ -n \"\$real_t\" ] && [ -z \"\$STOCK_PATH\" ]; then STOCK_PATH=\"\$real_t\"; fi; ")
+            append("        else ")
+            append("          if [ -z \"\$STOCK_PATH\" ]; then ")
+            append("            : > '$PROXY_STAGE_DIR/klee_stock_vulkan.so'; ")
+            append("            mount --bind \"\$entry\" '$PROXY_STAGE_DIR/klee_stock_vulkan.so'; ")
+            append("            STOCK_PATH=\"\$HW_DIR/klee_stock_vulkan.so\"; ")
+            append("          fi; ")
+            append("        fi; ")
+            append("        cp -f '$proxySoPath' \"$PROXY_STAGE_DIR/\$base\"; ")
+            append("        chmod 644 \"$PROXY_STAGE_DIR/\$base\"; ")
+            append("        chcon \"\$HAL_FILE_CTX\" \"$PROXY_STAGE_DIR/\$base\" 2>/dev/null || true; ")
+            append("        ;; ")
+            append("      *) ")
+            append("        if [ -L \"\$entry\" ]; then ")
+            append("          lnk=\$(readlink \"\$entry\"); ")
+            append("          ln -s \"\$lnk\" \"$PROXY_STAGE_DIR/\$base\"; ")
+            append("          ectx=\$(ls -Zd \"\$entry\" 2>/dev/null | awk '{print \$1}'); ")
+            append("          [ -n \"\$ectx\" ] && chcon -h \"\$ectx\" \"$PROXY_STAGE_DIR/\$base\" 2>/dev/null || true; ")
+            append("        elif [ -d \"\$entry\" ]; then ")
+            append("          mkdir -p \"$PROXY_STAGE_DIR/\$base\"; ")
+            append("          mount --rbind \"\$entry\" \"$PROXY_STAGE_DIR/\$base\"; ")
+            append("        elif [ -f \"\$entry\" ]; then ")
+            append("          : > \"$PROXY_STAGE_DIR/\$base\"; ")
+            append("          mount --bind \"\$entry\" \"$PROXY_STAGE_DIR/\$base\"; ")
+            append("        fi; ")
+            append("        ;; ")
+            append("    esac; ")
+            append("  done; ")
+            append("  mkdir -p '$PROXY_STAGE_DIR/klee_drivers'; ")
+            append("  chmod 755 '$PROXY_STAGE_DIR/klee_drivers'; ")
+            append("  chcon \"\$HW_DIR_CTX\" '$PROXY_STAGE_DIR/klee_drivers' 2>/dev/null || true; ")
+            append("  printf 'HW_DIR=\"%s\"\\nSTOCK_PATH=\"%s\"\\nHW_DIR_CTX=\"%s\"\\nHAL_FILE_CTX=\"%s\"\\nHALS=\"%s\"\\n' \"\$HW_DIR\" \"\$STOCK_PATH\" \"\$HW_DIR_CTX\" \"\$HAL_FILE_CTX\" \"\$HALS_LIST\" > '$PROXY_STAGE_DIR/.klee_proxy_mounted'; ")
+            append("  chmod 644 '$PROXY_STAGE_DIR/.klee_proxy_mounted'; ")
+            append("  chcon \"\$HAL_FILE_CTX\" '$PROXY_STAGE_DIR/.klee_proxy_mounted' 2>/dev/null || true; ")
+            append("  mount --rbind '$PROXY_STAGE_DIR' \"\$HW_DIR\"; ")
+            append("fi; ")
+            // Stage custom driver .so files into /dev/klee_vk_stage/klee_drivers/<id>/
+            append(stageDriversScript)
+            // Atomically write klee_rules.conf
+            append("printf 'STOCK=%s\\n' \"\$STOCK_PATH\" > '$PROXY_STAGE_DIR/.klee_rules.tmp'; ")
+            append(rulesLinesScript)
+            append("chmod 644 '$PROXY_STAGE_DIR/.klee_rules.tmp'; ")
+            append("chcon \"\$HAL_FILE_CTX\" '$PROXY_STAGE_DIR/.klee_rules.tmp' 2>/dev/null || true; ")
+            append("mv -f '$PROXY_STAGE_DIR/.klee_rules.tmp' '$PROXY_STAGE_DIR/klee_rules.conf'; ")
+            append("echo \"MOUNT_OK|HW=\$HW_DIR|STOCK=\$STOCK_PATH|RULES=${activeCustomRules.size}\" ")
+        }
+
+        // Write inner script to a temp root script file so quoting across nsenter is 100% immune to escaping bugs
+        val scriptFile = File(context.cacheDir, "klee_proxy_sync.sh")
+        scriptFile.writeText("#!/system/bin/sh\n$innerScript\n")
+
+        val wrapperCmd = buildString {
+            append(NSENTER_RESOLVE_SNIPPET)
+            append("chmod 700 '${scriptFile.absolutePath}'; ")
+            append("out=\$(run_ns 1 /system/bin/sh '${scriptFile.absolutePath}' 2>&1); rc=\$?; ")
+            append("if [ \"\$rc\" -ne 0 ]; then rm -f '${scriptFile.absolutePath}' 2>/dev/null || true; echo \"\$out\"; exit \$rc; fi; ")
+            // Ensure zygote64 (and zygote) also see the mount & latest rules even if their mount namespace is MS_PRIVATE
+            append("HW_DIR='/vendor/lib64/hw'; ")
+            append("if run_ns 1 test -f '$PROXY_STAGE_DIR/.klee_proxy_mounted'; then ")
+            append("  HW_DIR=\$(run_ns 1 /system/bin/sh -c '. $PROXY_STAGE_DIR/.klee_proxy_mounted && printf \"%s\" \"\$HW_DIR\"'); ")
+            append("fi; ")
+            append("z_bound=0; ")
+            append("for zname in zygote64 zygote; do ")
+            append("  for zpid in \$(pidof \"\$zname\" 2>/dev/null); do ")
+            append("    if ! run_ns \"\$zpid\" test -f \"\$HW_DIR/.klee_proxy_mounted\" 2>/dev/null; then ")
+            append("      if run_ns \"\$zpid\" test -f '$PROXY_STAGE_DIR/.klee_proxy_mounted' 2>/dev/null; then ")
+            append("        run_ns \"\$zpid\" mount --rbind '$PROXY_STAGE_DIR' \"\$HW_DIR\" 2>/dev/null && z_bound=\$((z_bound + 1)) || true; ")
+            append("      else ")
+            append("        run_ns \"\$zpid\" /system/bin/sh '${scriptFile.absolutePath}' >/dev/null 2>&1 && z_bound=\$((z_bound + 1)) || true; ")
+            append("      fi; ")
+            append("    else ")
+            append("      if ! run_ns \"\$zpid\" test -f '$PROXY_STAGE_DIR/.klee_proxy_mounted' 2>/dev/null; then ")
+            append("        run_ns \"\$zpid\" /system/bin/sh '${scriptFile.absolutePath}' >/dev/null 2>&1 || true; ")
+            append("      fi; ")
+            append("    fi; ")
+            append("  done; ")
+            append("done; ")
+            append("rm -f '${scriptFile.absolutePath}' 2>/dev/null || true; ")
+            append("echo \"\$out|ZYGOTE_EXTRA=\$z_bound\"")
+        }
+
+        val res = shell.runRoot(wrapperCmd)
+        val combined = res.combinedOutput()
+        if (!res.success || !combined.contains("MOUNT_OK|")) {
+            return "Erro ao ativar Proxy HAL: ${combined.ifBlank { "código ${res.code}" }}"
+        }
+        return "OK Proxy Vulkan HAL ativo (Zero-APK · ${activeCustomRules.size} app(s) com driver customizado) · $combined"
+    }
+
+    fun deactivateLiveProxyRoot(shell: RootShell): String {
+        if (!shell.rootCheck()) error("Acesso root necessário.")
+        val cmd = buildString {
+            append(NSENTER_RESOLVE_SNIPPET)
+            append("HW_DIR='/vendor/lib64/hw'; ")
+            append("if run_ns 1 test -f '$PROXY_STAGE_DIR/.klee_proxy_mounted' 2>/dev/null; then ")
+            append("  HW_DIR=\$(run_ns 1 /system/bin/sh -c '. $PROXY_STAGE_DIR/.klee_proxy_mounted && printf \"%s\" \"\$HW_DIR\"'); ")
+            append("fi; ")
+            append("for zname in zygote64 zygote; do ")
+            append("  for zpid in \$(pidof \"\$zname\" 2>/dev/null); do ")
+            append("    if run_ns \"\$zpid\" test -f \"\$HW_DIR/.klee_proxy_mounted\" 2>/dev/null; then ")
+            append("      run_ns \"\$zpid\" umount -l \"\$HW_DIR\" 2>/dev/null || true; ")
+            append("    fi; ")
+            append("  done; ")
+            append("done; ")
+            append("run_ns 1 umount -l \"\$HW_DIR\" 2>/dev/null || true; ")
+            append("run_ns 1 umount -l '$PROXY_STAGE_DIR' 2>/dev/null || true; ")
+            append("run_ns 1 umount -l '$PROXY_ORIG_DIR' 2>/dev/null || true; ")
+            append("run_ns 1 rm -rf '$PROXY_STAGE_DIR' '$PROXY_ORIG_DIR' 2>/dev/null || true; ")
+            append("echo 'OK Proxy Vulkan HAL desativado — sistema 100% stock'")
+        }
+        val res = shell.runRoot(cmd)
+        return if (res.success) res.combinedOutput().ifBlank { "OK Proxy Vulkan HAL desativado." }
+        else "Erro ao desativar Proxy HAL: ${res.combinedOutput()}"
     }
 
     // ---------- Patched Status Detection (Works BOTH Root & No-Root!) ----------
@@ -547,13 +785,13 @@ object DriverInjectorEngine {
             "  cnt=0; " +
             "  for p in \$pids; do " +
             "    [ -r \"/proc/\$p/maps\" ] || continue; " +
-            "    grep -iE 'vulkan|panvk|panfrost|turnip|freedreno|mali|adreno|angle|klee_adrenotools|klee_vk_bridge|libhook_impl|libmain_hook|memfd' \"/proc/\$p/maps\" 2>/dev/null | " +
+            "    grep -iE 'vulkan|panvk|panfrost|turnip|freedreno|mali|adreno|angle|klee_drivers|klee_adrenotools|klee_vk_bridge|klee_stock_vulkan|libhook_impl|libmain_hook|memfd' \"/proc/\$p/maps\" 2>/dev/null | " +
             "      awk 'NF>=6 { key=\$5\"|\"\$6; if (!seen[key]++) printf \"MAP|%s|%s\\n\", \$5, \$6 }'; " +
             "    cnt=\$((cnt + 1)); [ \"\$cnt\" -ge 3 ] && break; " +
             "  done; " +
             "  if [ -n \"\$main_pid\" ]; then " +
             "    logcat -d -t 3000 --pid=\"\$main_pid\" 2>/dev/null | " +
-            "      grep -iE 'KLEE-Bootstrap|KLEE-Bridge|KLEE-Hooks|hook_impl|adrenotools|vulkan|panvk|panfrost|turnip|mesa|dlopen|angle|avc|denied|fatal|sigsegv|sigabrt|VK_ERROR' | " +
+            "      grep -iE 'KLEE-ProxyHAL|KLEE-Bootstrap|KLEE-Bridge|KLEE-Hooks|hook_impl|adrenotools|vulkan|panvk|panfrost|turnip|mesa|dlopen|angle|avc|denied|fatal|sigsegv|sigabrt|VK_ERROR' | " +
             "      tail -n 30 | sed 's/^/LOG|/'; " +
             "  fi; " +
             "fi; " +
@@ -591,9 +829,15 @@ object DriverInjectorEngine {
             val l = it.lowercase(Locale.US)
             l.contains("libegl_angle") || l.contains("libglesv2_angle")
         }
+        val proxyHalActive = mapped.any {
+            val l = it.lowercase(Locale.US)
+            l.contains("/klee_drivers/")
+        } || combinedLogs.any { it.contains("ACTIVE custom Vulkan driver", true) }
+
         val adrenoActive = mapped.any {
             val l = it.lowercase(Locale.US)
             l.contains("klee_adrenotools/driver/") || l.contains("libvulkan_panfrost") || l.contains("libvulkan_freedreno") || l.contains("turnip") ||
+                (driver != null && l.contains(driver.primaryLibName.lowercase(Locale.US))) ||
                 (l.contains("libhook_impl") && combinedLogs.any { log -> log.contains("adrenotools_open_libvulkan SUCCEEDED", true) })
         }
         val hasStockVulkan = mapped.any {
@@ -610,11 +854,15 @@ object DriverInjectorEngine {
         when {
             pid == null && hasCrash -> {
                 status = VulkanLoadStatus.ERROR_DETECTED
-                summary = "$appLabel fechou/crashou ao abrir. Confira o log abaixo (verifique se possui Anti-Tamper)."
+                summary = "$appLabel fechou/crashou ao abrir. Confira o log abaixo."
             }
             pid == null -> {
                 status = VulkanLoadStatus.APP_NOT_RUNNING
                 summary = "$appLabel não está rodando no momento. Abra o app primeiro e toque em Verificar."
+            }
+            proxyHalActive -> {
+                status = VulkanLoadStatus.LOADED_CUSTOM
+                summary = "Driver '$drvName' CARREGADO via Root Zero-APK (Proxy HAL · PID $pid)${if (angleLoaded) " + ANGLE" else ""}!"
             }
             adrenoActive -> {
                 status = VulkanLoadStatus.LOADED_CUSTOM
@@ -659,11 +907,12 @@ object DriverInjectorEngine {
         lastVerification: VulkanVerificationResult?,
         logs: List<ActionLogEntry>
     ): String = buildString {
-        appendLine("=== KLEE Driver Injector v1.0.1 - Relatório de Diagnóstico ===")
+        appendLine("=== KLEE Driver Injector v1.1.0 - Relatório de Diagnóstico ===")
         appendLine("Dispositivo: ${status.deviceModel} (${status.hardwareSoc})")
         appendLine("Sistema: ${status.androidVersion}")
         appendLine("Modo: ${status.rootDetail}")
         if (status.hasRoot) {
+            appendLine("Proxy Vulkan HAL: ${if (status.proxyHalMounted) "ATIVO" else "INATIVO"} · ${status.proxyHalDetail}")
             appendLine("Props: ro.hardware.vulkan=${status.roHardwareVulkan.ifBlank { "(vazio)" }} · ro.hardware.egl=${status.roHardwareEgl.ifBlank { "(vazio)" }}")
             appendLine("ANGLE global: ${status.angleAppsSummary}")
         }
@@ -685,7 +934,7 @@ object DriverInjectorEngine {
         appendLine()
         appendLine("--- Apps Configurados (${rules.size}) ---")
         rules.forEach { r ->
-            val pTag = if (patchedPackages.contains(r.packageName)) " [INJETADO]" else ""
+            val pTag = if (patchedPackages.contains(r.packageName)) " [APK-PATCH]" else ""
             val api = AppGraphicsApiDetector.getCached(r.packageName)
             val aTag = api?.let { " [API: ${it.kind.shortLabel}${if (it.runtimeConfirmed) " ✓" else ""}]" }.orEmpty()
             val tTag = if (api?.antiTamperWarning != null) " [ANTI-TAMPER]" else ""
@@ -704,7 +953,7 @@ object DriverInjectorEngine {
         logs.forEach { l ->
             appendLine("[${if (l.isError) "ERR" else "OK "} ${l.timestamp}] ${l.action} => ${l.detail}")
         }
-        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.0.1 ===")
+        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.1.0 ===")
     }
 
     // ---------- Internal Root Install Helpers ----------
