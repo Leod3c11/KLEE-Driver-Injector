@@ -53,6 +53,9 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     private val _patchedPackages = MutableStateFlow<Set<String>>(emptySet())
     val patchedPackages = _patchedPackages.asStateFlow()
 
+    private val _installedRulePackages = MutableStateFlow<Set<String>>(emptySet())
+    val installedRulePackages = _installedRulePackages.asStateFlow()
+
     private val _rootBackupPackages = MutableStateFlow<Set<String>>(emptySet())
     val rootBackupPackages = _rootBackupPackages.asStateFlow()
 
@@ -108,11 +111,37 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
 
     fun onInstallEventHandled(ev: InstallCallbackEvent) {
         InstallResultReceiver.clearEvent()
-        recordLog("Instalar APK (${ev.packageName})", ev.message, !ev.success)
+        val actionLabel = if (ev.isUninstall) "Desinstalar Original (${ev.packageName})" else "Instalar APK (${ev.packageName})"
+        recordLog(actionLabel, ev.message, !ev.success)
         _feedback.value = UiFeedback(text = ev.message, isError = !ev.success)
-        if (ev.success) {
-            refreshPatchedStates()
+        refreshPatchedStates()
+    }
+
+    fun recheckRoot() = runTask {
+        val ctx = getApplication<Application>().applicationContext
+        val status = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell) }
+        _systemStatus.value = status
+        refreshPatchedStatesInternal(ctx)
+        val msg = if (status.hasRoot) {
+            "Root detectado! ${status.rootDetail}"
+        } else {
+            "Root não concedido ao KLEE Driver Injector. Se usa KernelSU/Magisk, autorize o app no gerenciador de root e tente novamente."
         }
+        recordLog("Revalidar Root", msg, !status.hasRoot)
+        _feedback.value = UiFeedback(text = msg, isError = !status.hasRoot)
+    }
+
+    fun refreshOnResume() = runQuietTask {
+        val ctx = getApplication<Application>().applicationContext
+        if (!_systemStatus.value.hasRoot) {
+            val status = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell) }
+            if (status.hasRoot) {
+                _systemStatus.value = status
+                recordLog("Detectar Root", "Root concedido: ${status.rootDetail}", false)
+                showInfo("Root detectado! Modo 1-toque ativado.")
+            }
+        }
+        refreshPatchedStatesInternal(ctx)
     }
 
     fun refreshAll() = runQuietTask {
@@ -130,9 +159,11 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
 
     private suspend fun refreshPatchedStatesInternal(ctx: Context) {
         val pkgs = _rules.value.map { it.packageName }
-        val patched = withContext(Dispatchers.IO) {
-            DriverInjectorEngine.detectPatchedPackages(ctx, pkgs, shell)
+        val (installed, patched) = withContext(Dispatchers.IO) {
+            DriverInjectorEngine.detectInstalledPackages(ctx, pkgs) to
+                DriverInjectorEngine.detectPatchedPackages(ctx, pkgs, shell)
         }
+        _installedRulePackages.value = installed
         _patchedPackages.value = patched
         if (shell.rootCheck()) {
             val backups = withContext(Dispatchers.IO) {
@@ -425,7 +456,28 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
 
     fun requestUninstallOriginal(packageName: String) {
         val ctx = getApplication<Application>().applicationContext
-        ctx.startActivity(DriverInjectorEngine.createUninstallIntent(packageName))
+        val ok = runCatching {
+            DriverInjectorEngine.uninstallViaPackageInstaller(ctx, packageName)
+            true
+        }.getOrElse { piErr ->
+            recordLog("Desinstalar ($packageName)", "PackageInstaller.uninstall falhou (${piErr.message}); tentando ACTION_DELETE...", false)
+            runCatching {
+                ctx.startActivity(DriverInjectorEngine.createUninstallIntent(packageName))
+                true
+            }.getOrElse {
+                runCatching {
+                    ctx.startActivity(DriverInjectorEngine.createAppSettingsIntent(packageName))
+                    true
+                }.getOrDefault(false)
+            }
+        }
+        if (ok) {
+            showInfo("Confirme a desinstalação de $packageName e depois toque em '2. Instalar'.")
+        } else {
+            val err = "Não foi possível abrir o desinstalador para $packageName. Remova manualmente em Configurações > Apps."
+            recordLog("Desinstalar ($packageName)", err, true)
+            _feedback.value = UiFeedback(text = err, isError = true)
+        }
     }
 
     fun copyAdbAngleCommand(packageName: String, enable: Boolean) {

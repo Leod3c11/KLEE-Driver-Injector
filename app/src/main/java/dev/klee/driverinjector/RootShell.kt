@@ -21,6 +21,12 @@ class RootShell {
             cachedRoot?.let { return it }
         }
         val ok = try {
+            if (forceRefresh) {
+                val existing = Shell.getCachedShell()
+                if (existing != null && !existing.isRoot) {
+                    runCatching { existing.close() }
+                }
+            }
             val shell = Shell.getShell()
             shell.isRoot
         } catch (_: Throwable) {

@@ -62,6 +62,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
     val rules by vm.rules.collectAsState()
     val installedApps by vm.installedApps.collectAsState()
     val patchedPackages by vm.patchedPackages.collectAsState()
+    val installedRulePackages by vm.installedRulePackages.collectAsState()
     val rootBackups by vm.rootBackupPackages.collectAsState()
     val noRootBundles by vm.noRootBundles.collectAsState()
     val appApis by vm.appGraphicsApis.collectAsState()
@@ -89,7 +90,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
 
     LaunchedEffect(resumeTick) {
         if (resumeTick > 1) {
-            vm.refreshPatchedStates()
+            vm.refreshOnResume()
         }
     }
 
@@ -152,6 +153,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                         installedApps = installedApps,
                         drivers = drivers,
                         patchedPackages = patchedPackages,
+                        installedRulePackages = installedRulePackages,
                         rootBackupPackages = rootBackups,
                         noRootBundles = noRootBundles,
                         appGraphicsApis = appApis,
@@ -159,6 +161,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                         progressText = progressText,
                         busy = busy,
                         onToggleForceNoRoot = vm::setForceNoRootMode,
+                        onRecheckRoot = vm::recheckRoot,
                         onLoadApps = vm::loadInstalledApps,
                         onDetectApi = vm::detectGraphicsApiForPackage,
                         onSaveRule = vm::saveRule,

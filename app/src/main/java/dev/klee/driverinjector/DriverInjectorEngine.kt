@@ -256,7 +256,7 @@ object DriverInjectorEngine {
             }
 
             shell.runRoot(
-                "printf 'patched=%s|dex=%s|libs=%s\\n' '$(date +%s)' '${patchInfo.dexEntryName}' '${patchInfo.injectedLibsCount}' > '$BACKUP_ROOT/$packageName/patched.flag'"
+                "printf 'patched=%s|dex=%s|libs=%s\\n' \"\$(date +%s)\" '${patchInfo.dexEntryName}' '${patchInfo.injectedLibsCount}' > '$BACKUP_ROOT/$packageName/patched.flag'"
             )
 
             onProgress("Configurando driver Vulkan no app...")
@@ -390,8 +390,36 @@ object DriverInjectorEngine {
         }
     }
 
+    fun detectInstalledPackages(context: Context, packages: Collection<String>): Set<String> {
+        val pm = context.packageManager
+        val installed = linkedSetOf<String>()
+        for (pkg in packages) {
+            val present = runCatching { pm.getApplicationInfo(pkg, 0) != null }.getOrDefault(false)
+            if (present) installed.add(pkg)
+        }
+        return installed
+    }
+
+    fun uninstallViaPackageInstaller(context: Context, packageName: String) {
+        val installer = context.packageManager.packageInstaller
+        val callbackIntent = Intent(context, InstallResultReceiver::class.java).apply {
+            action = InstallResultReceiver.ACTION_UNINSTALL_RESULT
+            putExtra(InstallResultReceiver.EXTRA_TARGET_PKG, packageName)
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+        val reqCode = (packageName.hashCode() and 0x7FFFFFFF)
+        val pendingIntent = PendingIntent.getBroadcast(context, reqCode, callbackIntent, flags)
+        installer.uninstall(packageName, pendingIntent.intentSender)
+    }
+
     fun createUninstallIntent(packageName: String): Intent =
         Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+    fun createAppSettingsIntent(packageName: String): Intent =
+        Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
 
@@ -631,7 +659,7 @@ object DriverInjectorEngine {
         lastVerification: VulkanVerificationResult?,
         logs: List<ActionLogEntry>
     ): String = buildString {
-        appendLine("=== KLEE Driver Injector v1.0.0 - Relatório de Diagnóstico ===")
+        appendLine("=== KLEE Driver Injector v1.0.1 - Relatório de Diagnóstico ===")
         appendLine("Dispositivo: ${status.deviceModel} (${status.hardwareSoc})")
         appendLine("Sistema: ${status.androidVersion}")
         appendLine("Modo: ${status.rootDetail}")
@@ -676,7 +704,7 @@ object DriverInjectorEngine {
         logs.forEach { l ->
             appendLine("[${if (l.isError) "ERR" else "OK "} ${l.timestamp}] ${l.action} => ${l.detail}")
         }
-        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.0.0 ===")
+        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.0.1 ===")
     }
 
     // ---------- Internal Root Install Helpers ----------

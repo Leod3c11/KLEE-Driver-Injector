@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
@@ -56,6 +57,7 @@ fun AppsScreen(
     installedApps: List<InstalledAppEntry>,
     drivers: List<VulkanDriverPackage>,
     patchedPackages: Set<String>,
+    installedRulePackages: Set<String>,
     rootBackupPackages: Set<String>,
     noRootBundles: Map<String, NoRootPatchedBundle>,
     appGraphicsApis: Map<String, AppGraphicsApiInfo>,
@@ -63,6 +65,7 @@ fun AppsScreen(
     progressText: String?,
     busy: Boolean,
     onToggleForceNoRoot: (Boolean) -> Unit,
+    onRecheckRoot: () -> Unit,
     onLoadApps: () -> Unit,
     onDetectApi: (String) -> Unit,
     onSaveRule: (AppDriverRule) -> Unit,
@@ -163,6 +166,29 @@ fun AppsScreen(
                         modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
                     Switch(checked = forceNoRootMode, onCheckedChange = onToggleForceNoRoot)
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "Usa KernelSU/Magisk? Conceda Root ao app e toque em Revalidar para modo 1-toque.",
+                        color = InjectorColors.TextMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    OutlinedButton(
+                        onClick = onRecheckRoot,
+                        enabled = !busy,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Revalidar", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         }
@@ -364,33 +390,74 @@ fun AppsScreen(
                         }
 
                         if (bundle != null) {
+                            val isCurrentlyInstalled = installedRulePackages.contains(rule.packageName)
+                            val needsUninstallFirst = isCurrentlyInstalled && !isPatched
                             Text(
                                 "APK pronto (${bundle.apkFiles.size} arquivo(s) · ${bundle.driverTitle}) em ${bundle.downloadsHint}",
                                 color = InjectorColors.Success,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            Text(
+                                when {
+                                    needsUninstallFirst -> "⚠ Passo 1 obrigatório: desinstale o app original antes de instalar (assinatura diferente)."
+                                    isPatched -> "✓ App já usa assinatura KLEE — pode tocar direto em '2. Instalar' para atualizar o driver."
+                                    else -> "✓ Original removido! Agora toque em '2. Instalar' para instalar o APK com driver."
+                                },
+                                color = if (needsUninstallFirst) InjectorColors.Warning else InjectorColors.Success,
                                 style = MaterialTheme.typography.labelSmall
                             )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                OutlinedButton(
-                                    onClick = { onUninstallOriginal(rule.packageName) },
-                                    enabled = !busy,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Text("1. Desinstalar", maxLines = 1)
-                                }
-                                Button(
-                                    onClick = { onInstallNoRootApk(rule.packageName) },
-                                    enabled = !busy,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = InjectorColors.Success, contentColor = Color.Black)
-                                ) {
-                                    Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("2. Instalar", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                if (needsUninstallFirst) {
+                                    Button(
+                                        onClick = { onUninstallOriginal(rule.packageName) },
+                                        enabled = !busy,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = InjectorColors.Warning,
+                                            contentColor = Color.Black
+                                        )
+                                    ) {
+                                        Text("1. Desinstalar", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { onInstallNoRootApk(rule.packageName) },
+                                        enabled = !busy,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("2. Instalar", maxLines = 1)
+                                    }
+                                } else {
+                                    if (isCurrentlyInstalled) {
+                                        OutlinedButton(
+                                            onClick = { onUninstallOriginal(rule.packageName) },
+                                            enabled = !busy,
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Text("Desinstalar", maxLines = 1)
+                                        }
+                                    }
+                                    Button(
+                                        onClick = { onInstallNoRootApk(rule.packageName) },
+                                        enabled = !busy,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = InjectorColors.Success,
+                                            contentColor = Color.Black
+                                        )
+                                    ) {
+                                        Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("2. Instalar", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    }
                                 }
                             }
                         }
