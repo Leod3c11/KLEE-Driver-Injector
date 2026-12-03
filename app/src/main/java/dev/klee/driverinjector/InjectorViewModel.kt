@@ -378,18 +378,17 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
             val angleRes = withContext(Dispatchers.IO) {
                 DriverInjectorEngine.applyAngleRoot(rule.packageName, rule.forceVulkanAngle, shell)
             }
-            var syncRes = "Stock"
+            // If this app was previously APK-patched, quietly neutralize its legacy AdrenoTools config
+            // (if its data dir exists) so Zero-APK Proxy Vulkan HAL is the sole driver loader.
             if (_patchedPackages.value.contains(rule.packageName)) {
-                val stageRes = withContext(Dispatchers.IO) {
-                    DriverInjectorEngine.stageDriverConfigRoot(rule.packageName, driver, shell)
+                withContext(Dispatchers.IO) {
+                    runCatching { DriverInjectorEngine.stageDriverConfigRoot(rule.packageName, null, shell) }
                 }
-                recordLog("Configurar Driver (${rule.appLabel})", stageRes, !stageRes.startsWith("OK"))
-                if (!stageRes.startsWith("OK")) error(stageRes)
-                syncRes = stageRes
-            } else if (driver != null || _systemStatus.value.proxyHalMounted) {
+            }
+            if (driver != null || _systemStatus.value.proxyHalMounted) {
                 _progressText.value = "Preparando Proxy Vulkan HAL (Zero-APK)..."
                 try {
-                    syncRes = withContext(Dispatchers.IO) {
+                    val syncRes = withContext(Dispatchers.IO) {
                         DriverInjectorEngine.syncLiveProxyRoot(ctx, _rules.value, _drivers.value, shell)
                     }
                     _systemStatus.value = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell) }

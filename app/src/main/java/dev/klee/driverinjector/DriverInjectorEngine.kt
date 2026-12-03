@@ -141,7 +141,7 @@ object DriverInjectorEngine {
             error("Biblioteca libklee_vk_proxy_hal.so ausente em ${context.applicationInfo.nativeLibraryDir}.")
         }
         val proxySoPath = proxySo.absolutePath
-        require(proxySoPath.matches(Regex("^[A-Za-z0-9._/@=+-]+$"))) { "Caminho do Proxy HAL inválido." }
+        require(proxySoPath.matches(Regex("^[A-Za-z0-9._/@=+~-]+$"))) { "Caminho do Proxy HAL inválido: $proxySoPath" }
 
         val driverById = drivers.associateBy { it.id }
         val activeCustomRules = rules.mapNotNull { rule ->
@@ -158,7 +158,7 @@ object DriverInjectorEngine {
             for (drv in uniqueDrivers) {
                 val safeId = drv.id.replace(Regex("[^A-Za-z0-9._-]"), "_")
                 val srcDir = drv.installDir
-                require(srcDir.matches(Regex("^[A-Za-z0-9._/-]+$"))) { "Caminho do driver inválido: $srcDir" }
+                require(srcDir.matches(Regex("^[A-Za-z0-9._/@=+~-]+$"))) { "Caminho do driver inválido: $srcDir" }
                 append("mkdir -p '$PROXY_STAGE_DIR/klee_drivers/$safeId' && ")
                 append("chmod 755 '$PROXY_STAGE_DIR/klee_drivers/$safeId' && ")
                 append("chcon \"\$HW_DIR_CTX\" '$PROXY_STAGE_DIR/klee_drivers/$safeId' 2>/dev/null || true; ")
@@ -198,7 +198,7 @@ object DriverInjectorEngine {
             append("  STOCK_PATH=''; ")
             append("  mkdir -p '$PROXY_ORIG_DIR' '$PROXY_STAGE_DIR'; ")
             append("  mount --bind \"\$HW_DIR\" '$PROXY_ORIG_DIR'; ")
-            append("  mount -t tmpfs -o mode=0755,size=128M tmpfs '$PROXY_STAGE_DIR'; ")
+            append("  mount -t tmpfs -o mode=0755,size=256M tmpfs '$PROXY_STAGE_DIR'; ")
             append("  chmod 755 '$PROXY_STAGE_DIR'; ")
             append("  chcon \"\$HW_DIR_CTX\" '$PROXY_STAGE_DIR' 2>/dev/null || true; ")
             append("  HALS_LIST=''; ")
@@ -907,7 +907,7 @@ object DriverInjectorEngine {
         lastVerification: VulkanVerificationResult?,
         logs: List<ActionLogEntry>
     ): String = buildString {
-        appendLine("=== KLEE Driver Injector v1.1.0 - Relatório de Diagnóstico ===")
+        appendLine("=== KLEE Driver Injector v1.1.1 - Relatório de Diagnóstico ===")
         appendLine("Dispositivo: ${status.deviceModel} (${status.hardwareSoc})")
         appendLine("Sistema: ${status.androidVersion}")
         appendLine("Modo: ${status.rootDetail}")
