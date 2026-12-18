@@ -32,7 +32,8 @@ object ApkPatcherEngine {
         val driverId: String,
         val driverLibName: String,
         val driverTitle: String,
-        val driverFiles: List<File>
+        val driverFiles: List<File>,
+        val envVars: Map<String, String> = emptyMap()
     )
 
     data class PatchResult(
@@ -63,7 +64,7 @@ object ApkPatcherEngine {
      * 2. Patches binary AndroidManifest.xml (AppComponentFactory + extractNativeLibs=true)
      * 3. Injects bootstrap.dex as the next available classesN.dex
      * 4. Injects all 5 arm64-v8a libadrenotools + KLEE bridge .so libs STORED with 16KB alignment
-     * 5. Optionally embeds custom Vulkan driver .so files + config.json into assets/ (No-Root Mode!)
+     * 5. Optionally embeds custom Vulkan driver .so files + config.json (with env vars) into assets/ (No-Root Mode!)
      * 6. Signs output APK with v1+v2+v3 signatures
      */
     fun patchBaseApk(
@@ -143,6 +144,13 @@ object ApkPatcherEngine {
                     put("driverId", embeddedDriver.driverId)
                     put("driverLib", embeddedDriver.driverLibName)
                     put("driverTitle", embeddedDriver.driverTitle)
+                    if (embeddedDriver.envVars.isNotEmpty()) {
+                        val envObj = JSONObject()
+                        embeddedDriver.envVars.forEach { (k, v) ->
+                            if (k.isNotBlank()) envObj.put(k.trim(), v)
+                        }
+                        put("env", envObj)
+                    }
                 }.toString().toByteArray(Charsets.UTF_8)
 
                 val cfgSource = ByteInputSource(cfgJson, EMBEDDED_CONFIG_PATH)

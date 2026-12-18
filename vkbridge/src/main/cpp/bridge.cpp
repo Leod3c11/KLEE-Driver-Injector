@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <dlfcn.h>
 #include <jni.h>
@@ -138,6 +139,27 @@ static void *open_with_adrenotools(
     }
 
     return handle;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_dev_klee_driverinjector_bootstrap_KleeVulkanAppComponentFactory_nativeSetEnv(
+    JNIEnv *env,
+    jclass /* clazz */,
+    jstring key,
+    jstring value
+) {
+    std::string k = jstrToStd(env, key);
+    std::string v = jstrToStd(env, value);
+    if (k.empty() || k.find('=') != std::string::npos) {
+        return JNI_FALSE;
+    }
+    int rc = setenv(k.c_str(), v.c_str(), 1);
+    if (rc == 0) {
+        __android_log_print(ANDROID_LOG_INFO, TAG, "setenv %s=%s", k.c_str(), v.c_str());
+        return JNI_TRUE;
+    }
+    __android_log_print(ANDROID_LOG_WARN, TAG, "setenv(%s) failed: errno=%d", k.c_str(), errno);
+    return JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

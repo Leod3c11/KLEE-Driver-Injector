@@ -56,6 +56,8 @@ public class KleeVulkanAppComponentFactory extends AppComponentFactory {
 
     private AppComponentFactory mOriginalFactory = null;
 
+    private static native boolean nativeSetEnv(String key, String value);
+
     private static native boolean nativeInit(
         String pkgDataDir,
         String pkgCodeDir,
@@ -201,6 +203,24 @@ public class KleeVulkanAppComponentFactory extends AppComponentFactory {
                 System.loadLibrary("klee_vk_bridge");
             }
             sNativeLoaded = true;
+
+            // Apply custom Mesa / PanVK / Turnip environment variables BEFORE loading the Vulkan ICD!
+            JSONObject envObj = cfg.optJSONObject("env");
+            if (envObj != null && envObj.length() > 0) {
+                java.util.Iterator<String> keys = envObj.keys();
+                int envCount = 0;
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    if (k == null || k.trim().isEmpty()) continue;
+                    String v = envObj.optString(k, "");
+                    if (nativeSetEnv(k.trim(), v)) {
+                        envCount++;
+                        trace(traceFile, "ENV applied: " + k.trim() + "=" + v);
+                    }
+                }
+                trace(traceFile, "Applied " + envCount + " custom env var(s) prior to nativeInit");
+            }
+
             trace(traceFile, "libklee_vk_bridge.so loaded; invoking nativeInit...");
 
             boolean ok = nativeInit(

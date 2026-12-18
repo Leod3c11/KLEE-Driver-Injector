@@ -65,6 +65,8 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
     val installedRulePackages by vm.installedRulePackages.collectAsState()
     val rootBackups by vm.rootBackupPackages.collectAsState()
     val noRootBundles by vm.noRootBundles.collectAsState()
+    val externalPreview by vm.externalPreview.collectAsState()
+    val externalBundle by vm.externalBundle.collectAsState()
     val appApis by vm.appGraphicsApis.collectAsState()
     val probeResult by vm.probeResult.collectAsState()
     val verification by vm.verification.collectAsState()
@@ -156,12 +158,15 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                         installedRulePackages = installedRulePackages,
                         rootBackupPackages = rootBackups,
                         noRootBundles = noRootBundles,
+                        externalPreview = externalPreview,
+                        externalBundle = externalBundle,
                         appGraphicsApis = appApis,
                         lastVerification = verification,
                         progressText = progressText,
                         busy = busy,
                         onToggleForceNoRoot = vm::setForceNoRootMode,
                         onRecheckRoot = vm::recheckRoot,
+                        onRequestShizuku = vm::requestShizukuPermission,
                         onLoadApps = vm::loadInstalledApps,
                         onDetectApi = vm::detectGraphicsApiForPackage,
                         onSaveRule = vm::saveRule,
@@ -173,7 +178,13 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                         onBuildNoRootApk = vm::buildNoRootApk,
                         onInstallNoRootApk = vm::installNoRootBundle,
                         onUninstallOriginal = vm::requestUninstallOriginal,
-                        onCopyAdbAngle = vm::copyAdbAngleCommand
+                        onApplyAngleNow = vm::applyAngleNow,
+                        onCopyAdbAngle = vm::copyAdbAngleCommand,
+                        onInspectExternalArchive = vm::inspectExternalArchive,
+                        onDismissExternalPreview = vm::dismissExternalPreview,
+                        onPatchExternalArchive = vm::patchExternalArchive,
+                        onInstallExternalBundle = vm::installExternalBundle,
+                        onDismissExternalBundle = vm::dismissExternalBundle
                     )
                     "DRIVERS" -> DriversScreen(
                         drivers = drivers,

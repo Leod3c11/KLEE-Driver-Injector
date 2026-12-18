@@ -5,17 +5,21 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import dev.klee.driverinjector.patcher.ApkPatcherEngine
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.ZipFile
 
 data class NoRootPatchedBundle(
     val packageName: String,
@@ -23,11 +27,31 @@ data class NoRootPatchedBundle(
     val driverTitle: String,
     val apkFiles: List<File>,
     val downloadsHint: String,
+    val envCount: Int = 0,
+    val fromExternalFile: Boolean = false,
+    val hasObbNotice: Boolean = false,
     val createdAt: Long = System.currentTimeMillis()
+)
+
+data class ExternalArchivePreview(
+    val fileName: String,
+    val displaySizeKb: Long,
+    val isBundle: Boolean,
+    val apkCount: Int,
+    val packageName: String,
+    val appLabel: String,
+    val versionName: String,
+    val hasObbNotice: Boolean,
+    val stageDir: File,
+    val baseApk: File,
+    val splitApks: List<File>
 )
 
 data class DeviceSystemStatus(
     val hasRoot: Boolean = false,
+    val shizukuAlive: Boolean = false,
+    val shizukuGranted: Boolean = false,
+    val shizukuUid: Int = -1,
     val rootDetail: String = "Não detectado (Modo Sem Root ativo)",
     val deviceModel: String = "${Build.MANUFACTURER} ${Build.MODEL}",
     val androidVersion: String = "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
@@ -36,7 +60,9 @@ data class DeviceSystemStatus(
     val roHardwareEgl: String = "",
     val angleAvailable: Boolean = true,
     val angleAppsSummary: String = ""
-)
+) {
+    val hasShizuku: Boolean get() = shizukuAlive && shizukuGranted
+}
 
 object DriverInjectorEngine {
 
@@ -46,14 +72,57 @@ object DriverInjectorEngine {
 
     // ---------- System Inspection ----------
 
-    fun inspectSystem(shell: RootShell): DeviceSystemStatus {
+    fun inspectSystem(shell: RootShell, shizuku: ShizukuBridge? = null): DeviceSystemStatus {
         val hasRoot = shell.rootCheck(forceRefresh = true)
+        val shz = shizuku?.refreshStatus() ?: ShizukuStatus()
+
         if (!hasRoot) {
+            if (shz.isReady) {
+                val r = shizuku!!.runCommand(
+                    "printf 'VK|%s\\nEGL|%s\\nAPKG|%s\\nAVAL|%s\\n' " +
+                        "\"\$(getprop ro.hardware.vulkan 2>/dev/null)\" " +
+                        "\"\$(getprop ro.hardware.egl 2>/dev/null)\" " +
+                        "\"\$(settings get global angle_gl_driver_selection_pkgs 2>/dev/null)\" " +
+                        "\"\$(settings get global angle_gl_driver_selection_values 2>/dev/null)\""
+                )
+                var vkProp = ""
+                var eglProp = ""
+                var aPkgs = ""
+                var aVals = ""
+                r.stdout.forEach { line ->
+                    when {
+                        line.startsWith("VK|") -> vkProp = line.removePrefix("VK|").trim()
+                        line.startsWith("EGL|") -> eglProp = line.removePrefix("EGL|").trim()
+                        line.startsWith("APKG|") -> aPkgs = line.removePrefix("APKG|").trim()
+                        line.startsWith("AVAL|") -> aVals = line.removePrefix("AVAL|").trim()
+                    }
+                }
+                val angleSummary = if (aPkgs.isBlank() || aPkgs == "null") "(nenhum)" else "$aPkgs -> $aVals"
+                return DeviceSystemStatus(
+                    hasRoot = false,
+                    shizukuAlive = shz.binderAlive,
+                    shizukuGranted = shz.permissionGranted,
+                    shizukuUid = shz.shellUid,
+                    rootDetail = "Shizuku Ativo (uid=${shz.shellUid}) · ANGLE 1-toque, install silencioso e logcat",
+                    roHardwareVulkan = vkProp,
+                    roHardwareEgl = eglProp,
+                    angleAvailable = true,
+                    angleAppsSummary = angleSummary
+                )
+            }
             return DeviceSystemStatus(
                 hasRoot = false,
-                rootDetail = "Sem Root · Modo Sem Root (APK Embutido + PackageInstaller)"
+                shizukuAlive = shz.binderAlive,
+                shizukuGranted = shz.permissionGranted,
+                shizukuUid = shz.shellUid,
+                rootDetail = if (shz.binderAlive) {
+                    "Shizuku detectado (aguardando autorização) · Modo Sem Root"
+                } else {
+                    "Sem Root · Modo Sem Root (APK Embutido + PackageInstaller)"
+                }
             )
         }
+
         val r = shell.runReadOnly(
             "if [ -f /dev/klee_vk_stage/.klee_proxy_mounted ]; then " +
                 "  NS=''; for b in /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /data/adb/magisk/busybox; do [ -x \"\$b\" ] && \"\$b\" nsenter --help >/dev/null 2>&1 && NS=\"\$b nsenter\" && break; done; " +
@@ -85,6 +154,9 @@ object DriverInjectorEngine {
         val angleSummary = if (aPkgs.isBlank() || aPkgs == "null") "(nenhum)" else "$aPkgs -> $aVals"
         return DeviceSystemStatus(
             hasRoot = true,
+            shizukuAlive = shz.binderAlive,
+            shizukuGranted = shz.permissionGranted,
+            shizukuUid = shz.shellUid,
             rootDetail = "Root Ativo ($suVer) · 1-toque & troca instantânea",
             roHardwareVulkan = vkProp,
             roHardwareEgl = eglProp,
@@ -127,6 +199,7 @@ object DriverInjectorEngine {
     fun stageDriverConfigRoot(
         packageName: String,
         driver: VulkanDriverPackage?,
+        envVars: Map<String, String> = emptyMap(),
         shell: RootShell
     ): String {
         require(packageName.matches(PKG_REGEX)) { "Pacote inválido." }
@@ -138,6 +211,11 @@ object DriverInjectorEngine {
                 put("driverId", driver.id)
                 put("driverLib", driver.primaryLibName)
                 put("driverTitle", driver.name)
+                if (envVars.isNotEmpty()) {
+                    val envObj = JSONObject()
+                    envVars.forEach { (k, v) -> if (k.isNotBlank()) envObj.put(k.trim(), v) }
+                    put("env", envObj)
+                }
             } else {
                 put("mode", "SYSTEM")
             }
@@ -148,7 +226,7 @@ object DriverInjectorEngine {
 
         val copySoCmd = if (driver != null) {
             val srcDir = driver.installDir
-            require(srcDir.matches(Regex("^[A-Za-z0-9._/-]+$"))) { "Caminho do driver inválido." }
+            require(srcDir.matches(Regex("^[A-Za-z0-9._/@=+~-]+$"))) { "Caminho do driver inválido." }
             "rm -f '$appBase/driver'/*.so 2>/dev/null || true; " +
                 "cp -f '$srcDir'/*.so '$appBase/driver/' || { echo 'DRIVER_COPY_FAILED'; exit 3; }; " +
                 "chmod 755 '$appBase/driver'/*.so && "
@@ -156,6 +234,7 @@ object DriverInjectorEngine {
             "rm -f '$appBase/driver'/*.so 2>/dev/null || true; "
         }
 
+        val envTag = if (driver != null && envVars.isNotEmpty()) " + ${envVars.size} env" else ""
         val script =
             "( " +
             "appdir='/data/user/0/$packageName'; " +
@@ -171,7 +250,7 @@ object DriverInjectorEngine {
             "chmod 755 '$appBase' '$appBase/driver' '$appBase/temp' '$appBase/vk_file_redirect' '$tmpBase' && " +
             "chmod 644 '$appBase/config.json' '$tmpBase/config.json' && " +
             "if [ -n \"\$sectx\" ]; then chcon -R \"\$sectx\" \"\$appdir/files\" 2>/dev/null || true; fi; " +
-            "echo \"OK Driver configurado para $packageName (${driver?.name ?: "Padrão do Sistema"})\" " +
+            "echo \"OK Driver configurado para $packageName (${driver?.name ?: "Padrão do Sistema"}$envTag)\" " +
             ")"
 
         val r = shell.runRoot(script)
@@ -185,6 +264,7 @@ object DriverInjectorEngine {
         context: Context,
         packageName: String,
         driver: VulkanDriverPackage?,
+        envVars: Map<String, String> = emptyMap(),
         shell: RootShell,
         onProgress: (String) -> Unit
     ): String {
@@ -266,7 +346,7 @@ object DriverInjectorEngine {
             )
 
             onProgress("Configurando driver Vulkan no app...")
-            val stageRes = stageDriverConfigRoot(packageName, driver, shell)
+            val stageRes = stageDriverConfigRoot(packageName, driver, envVars, shell)
             return "OK Injetado em $packageName (${patchInfo.dexEntryName} + ${patchInfo.injectedLibsCount} libs em ${patchInfo.elapsedMs}ms) · $stageRes"
         } finally {
             workDir.deleteRecursively()
@@ -290,13 +370,14 @@ object DriverInjectorEngine {
         return "OK APK original de $packageName restaurado com sucesso!"
     }
 
-    // ---------- No-Root Mode: Embed Driver in APK & Install via PackageInstaller ----------
+    // ---------- No-Root / Shizuku Mode: Embed Driver + Env Vars in APK ----------
 
     fun buildNoRootPatchedApks(
         context: Context,
         packageName: String,
         appLabel: String,
         driver: VulkanDriverPackage,
+        envVars: Map<String, String> = emptyMap(),
         driverStore: VulkanDriverStore,
         onProgress: (String) -> Unit
     ): NoRootPatchedBundle {
@@ -304,7 +385,7 @@ object DriverInjectorEngine {
         val soFiles = driverStore.getDriverSoFiles(driver)
         if (soFiles.isEmpty()) error("Arquivos .so do driver '${driver.name}' não encontrados.")
 
-        onProgress("Lendo APK(s) instalado(s) de $appLabel (sem Root)...")
+        onProgress("Lendo APK(s) instalado(s) de $appLabel...")
         val appInfo = context.packageManager.getApplicationInfo(packageName, 0)
         val sourcePaths = buildList {
             appInfo.sourceDir?.let { add(it) }
@@ -312,26 +393,201 @@ object DriverInjectorEngine {
         }
         if (sourcePaths.isEmpty()) error("Não foi possível ler o APK de $packageName.")
 
-        val outDir = File(context.getExternalFilesDir("patched_apks"), packageName).apply {
+        return patchApkListToBundle(
+            context = context,
+            packageName = packageName,
+            appLabel = appLabel,
+            baseApk = File(sourcePaths.first()),
+            splitApks = sourcePaths.drop(1).map { File(it) },
+            driver = driver,
+            envVars = envVars,
+            driverStore = driverStore,
+            fromExternalFile = false,
+            hasObbNotice = false,
+            onProgress = onProgress
+        )
+    }
+
+    // ---------- External .apk / .apks / .xapk Archive Inspector & Patcher ----------
+
+    fun inspectExternalArchive(
+        context: Context,
+        uri: Uri,
+        onProgress: (String) -> Unit
+    ): ExternalArchivePreview {
+        val displayName = queryDisplayName(context, uri) ?: "arquivo_externo.apk"
+        val stageDir = File(context.cacheDir, "ext_patch_stage/job_${System.currentTimeMillis()}").apply {
+            mkdirs()
+        }
+        val rawFile = File(stageDir, "input_archive.bin")
+
+        onProgress("Copiando $displayName do armazenamento...")
+        val inputStream = context.contentResolver.openInputStream(uri)
+            ?: error("Não foi possível abrir o arquivo selecionado.")
+        inputStream.use { inp ->
+            FileOutputStream(rawFile).use { out ->
+                val buf = ByteArray(64 * 1024)
+                var n: Int
+                while (inp.read(buf).also { n = it } > 0) {
+                    out.write(buf, 0, n)
+                }
+            }
+        }
+        val sizeKb = (rawFile.length() / 1024L).coerceAtLeast(1L)
+
+        onProgress("Analisando estrutura de $displayName ($sizeKb KB)...")
+        var isSingleApk = false
+        var hasObb = false
+        val extractedApks = mutableListOf<File>()
+
+        ZipFile(rawFile).use { zip ->
+            if (zip.getEntry("AndroidManifest.xml") != null) {
+                isSingleApk = true
+            } else {
+                val extractDir = File(stageDir, "extracted").apply { mkdirs() }
+                val entries = zip.entries()
+                var idx = 0
+                val buf = ByteArray(64 * 1024)
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    if (entry.isDirectory) continue
+                    val lower = entry.name.lowercase(Locale.US)
+                    if (lower.endsWith(".obb")) {
+                        hasObb = true
+                        continue
+                    }
+                    if (!lower.endsWith(".apk")) continue
+                    val baseName = entry.name.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_")
+                    val outFile = File(extractDir, "${idx}_$baseName")
+                    zip.getInputStream(entry).use { zin ->
+                        FileOutputStream(outFile).use { out ->
+                            var n: Int
+                            while (zin.read(buf).also { n = it } > 0) {
+                                out.write(buf, 0, n)
+                            }
+                        }
+                    }
+                    extractedApks.add(outFile)
+                    idx++
+                }
+            }
+        }
+
+        val pm = context.packageManager
+        val baseApk: File
+        val splitApks: List<File>
+
+        if (isSingleApk) {
+            val single = File(stageDir, "base.apk")
+            if (!rawFile.renameTo(single)) {
+                rawFile.copyTo(single, overwrite = true)
+                rawFile.delete()
+            }
+            baseApk = single
+            splitApks = emptyList()
+        } else {
+            rawFile.delete()
+            if (extractedApks.isEmpty()) {
+                stageDir.deleteRecursively()
+                error("Nenhum arquivo .apk encontrado dentro de '$displayName'. Selecione um .apk, .apks ou .xapk válido.")
+            }
+            baseApk = selectBaseApkFromSplits(pm, extractedApks)
+            splitApks = extractedApks.filter { it != baseApk }
+        }
+
+        val pkgInfo = getArchivePackageInfo(pm, baseApk)
+            ?: run {
+                stageDir.deleteRecursively()
+                error("Não foi possível ler AndroidManifest.xml de '${baseApk.name}'. Arquivo corrompido ou inválido.")
+            }
+        val pkgName = pkgInfo.packageName ?: error("Pacote ausente no APK.")
+        val appInfo = pkgInfo.applicationInfo?.apply {
+            sourceDir = baseApk.absolutePath
+            publicSourceDir = baseApk.absolutePath
+        }
+        val label = appInfo?.let { runCatching { pm.getApplicationLabel(it).toString() }.getOrNull() }
+            ?.ifBlank { pkgName } ?: pkgName
+        val verName = pkgInfo.versionName?.ifBlank { "?" } ?: "?"
+
+        return ExternalArchivePreview(
+            fileName = displayName,
+            displaySizeKb = sizeKb,
+            isBundle = !isSingleApk,
+            apkCount = 1 + splitApks.size,
+            packageName = pkgName,
+            appLabel = label,
+            versionName = verName,
+            hasObbNotice = hasObb,
+            stageDir = stageDir,
+            baseApk = baseApk,
+            splitApks = splitApks
+        )
+    }
+
+    fun patchExternalArchive(
+        context: Context,
+        preview: ExternalArchivePreview,
+        driver: VulkanDriverPackage,
+        envVars: Map<String, String>,
+        driverStore: VulkanDriverStore,
+        onProgress: (String) -> Unit
+    ): NoRootPatchedBundle {
+        try {
+            return patchApkListToBundle(
+                context = context,
+                packageName = preview.packageName,
+                appLabel = preview.appLabel,
+                baseApk = preview.baseApk,
+                splitApks = preview.splitApks,
+                driver = driver,
+                envVars = envVars,
+                driverStore = driverStore,
+                fromExternalFile = true,
+                hasObbNotice = preview.hasObbNotice,
+                onProgress = onProgress
+            )
+        } finally {
+            preview.stageDir.deleteRecursively()
+        }
+    }
+
+    private fun patchApkListToBundle(
+        context: Context,
+        packageName: String,
+        appLabel: String,
+        baseApk: File,
+        splitApks: List<File>,
+        driver: VulkanDriverPackage,
+        envVars: Map<String, String>,
+        driverStore: VulkanDriverStore,
+        fromExternalFile: Boolean,
+        hasObbNotice: Boolean,
+        onProgress: (String) -> Unit
+    ): NoRootPatchedBundle {
+        val soFiles = driverStore.getDriverSoFiles(driver)
+        if (soFiles.isEmpty()) error("Arquivos .so do driver '${driver.name}' não encontrados.")
+
+        val safePkg = packageName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val outDir = File(context.getExternalFilesDir("patched_apks"), safePkg).apply {
             deleteRecursively()
             mkdirs()
         }
-        val tempDir = File(context.cacheDir, "noroot_tmp/$packageName").apply {
+        val tempDir = File(context.cacheDir, "noroot_tmp/$safePkg").apply {
             deleteRecursively()
             mkdirs()
         }
 
         try {
-            val baseSrc = File(sourcePaths.first())
-            val signedBase = File(outDir, "${packageName}_base_klee.apk")
+            val signedBase = File(outDir, "${safePkg}_base_klee.apk")
             val payload = ApkPatcherEngine.EmbeddedDriverPayload(
                 driverId = driver.id,
                 driverLibName = driver.primaryLibName,
                 driverTitle = driver.name,
-                driverFiles = soFiles
+                driverFiles = soFiles,
+                envVars = envVars
             )
             ApkPatcherEngine.patchBaseApk(
-                inputApk = baseSrc,
+                inputApk = baseApk,
                 outputSignedApk = signedBase,
                 workDir = tempDir,
                 embeddedDriver = payload,
@@ -339,29 +595,66 @@ object DriverInjectorEngine {
             )
 
             val outputApks = mutableListOf(signedBase)
-            val splitPaths = sourcePaths.drop(1)
-            splitPaths.forEachIndexed { idx, path ->
-                val splitSrc = File(path)
-                onProgress("Reassinando split ${idx + 1}/${splitPaths.size} (${splitSrc.name})...")
-                val signedSplit = File(outDir, "${packageName}_split_${idx}_${splitSrc.name}")
+            splitApks.forEachIndexed { idx, splitSrc ->
+                onProgress("Reassinando split ${idx + 1}/${splitApks.size} (${splitSrc.name})...")
+                val cleanName = splitSrc.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                val signedSplit = File(outDir, "${safePkg}_split_${idx}_$cleanName")
                 ApkPatcherEngine.reSignSplitApk(splitSrc, signedSplit, tempDir)
                 outputApks.add(signedSplit)
             }
 
-            onProgress("Salvando cópia em Download/KLEE-Driver-Injector/$packageName/...")
-            val dlHint = copyApksToDownloads(context, packageName, outputApks)
+            onProgress("Salvando cópia em Download/KLEE-Driver-Injector/$safePkg/...")
+            val dlHint = copyApksToDownloads(context, safePkg, outputApks)
 
             return NoRootPatchedBundle(
                 packageName = packageName,
                 appLabel = appLabel,
                 driverTitle = driver.name,
                 apkFiles = outputApks,
-                downloadsHint = dlHint
+                downloadsHint = dlHint,
+                envCount = envVars.size,
+                fromExternalFile = fromExternalFile,
+                hasObbNotice = hasObbNotice
             )
         } finally {
             tempDir.deleteRecursively()
         }
     }
+
+    private fun selectBaseApkFromSplits(pm: PackageManager, apks: List<File>): File {
+        if (apks.size == 1) return apks.first()
+        // 1. Prefer an APK whose PackageInfo has splitNames == null or empty AND contains classes.dex
+        val candidates = apks.map { file ->
+            val hasDex = runCatching { ZipFile(file).use { it.getEntry("classes.dex") != null } }.getOrDefault(false)
+            val isSplitByName = file.name.lowercase(Locale.US).contains("split_config") ||
+                file.name.lowercase(Locale.US).startsWith("config.")
+            val isNamedBase = file.name.lowercase(Locale.US).endsWith("_base.apk") ||
+                file.name.equals("base.apk", ignoreCase = true)
+            val pkgInfo = getArchivePackageInfo(pm, file)
+            val hasAppInfo = pkgInfo?.applicationInfo != null
+            val score = (if (hasAppInfo) 100 else 0) +
+                (if (isNamedBase) 40 else 0) +
+                (if (hasDex) 30 else 0) +
+                (if (!isSplitByName) 20 else -30)
+            file to score
+        }
+        return candidates.maxByOrNull { it.second }?.first ?: apks.maxByOrNull { it.length() } ?: apks.first()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getArchivePackageInfo(pm: PackageManager, apkFile: File) = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.PackageInfoFlags.of(0))
+        } else {
+            pm.getPackageArchiveInfo(apkFile.absolutePath, 0)
+        }
+    }.getOrNull()
+
+    private fun queryDisplayName(context: Context, uri: Uri): String? = runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
 
     fun installApksViaPackageInstaller(context: Context, packageName: String, apkFiles: List<File>) {
         if (apkFiles.isEmpty()) error("Nenhum APK gerado para instalar.")
@@ -461,13 +754,24 @@ object DriverInjectorEngine {
         return files.first().parentFile?.absolutePath ?: ""
     }
 
-    // ---------- Root ANGLE & Launch & Verifier ----------
+    // ---------- Root & Shizuku ANGLE, Silent Install, Launch & Verifier ----------
 
-    fun applyAngleRoot(packageName: String, enable: Boolean, shell: RootShell): String {
+    fun applyAnglePrivileged(
+        packageName: String,
+        enable: Boolean,
+        shell: RootShell,
+        shizuku: ShizukuBridge? = null
+    ): String {
         require(packageName.matches(PKG_REGEX))
-        if (!shell.rootCheck()) return "Sem Root (use ADB ou Opções do Desenvolvedor para ANGLE)"
+        val runner: ((String) -> ShellOutput)? = when {
+            shell.rootCheck() -> shell::runRoot
+            shizuku?.isReady() == true -> shizuku::runCommand
+            else -> null
+        }
+        if (runner == null) return "Sem Root/Shizuku (use ADB ou Opções do Desenvolvedor para ANGLE)"
+        val modeTag = if (shell.rootCheck()) "Root" else "Shizuku"
 
-        val cur = shell.runReadOnly(
+        val cur = runner(
             "printf '%s\\n%s\\n' \"\$(settings get global angle_gl_driver_selection_pkgs 2>/dev/null)\" \"\$(settings get global angle_gl_driver_selection_values 2>/dev/null)\""
         ).stdout
         val pkgsRaw = cur.getOrNull(0)?.trim().orEmpty().takeIf { it != "null" }.orEmpty()
@@ -496,20 +800,54 @@ object DriverInjectorEngine {
             val newVals = valsList.take(pkgsList.size).joinToString(",")
             "settings put global angle_gl_driver_selection_pkgs '$newPkgs' && settings put global angle_gl_driver_selection_values '$newVals' && echo OK"
         }
-        val r = shell.runRoot(cmd)
+        val r = runner(cmd)
         return if (r.success) {
-            if (enable) "OK ANGLE ativado para $packageName" else "OK ANGLE desativado para $packageName"
+            if (enable) "OK ANGLE ativado para $packageName via $modeTag" else "OK ANGLE desativado para $packageName via $modeTag"
         } else {
-            "Erro ANGLE: ${r.combinedOutput()}"
+            "Erro ANGLE ($modeTag): ${r.combinedOutput()}"
         }
     }
 
-    fun launchAppClean(context: Context, packageName: String, shell: RootShell): String {
+    fun installApksViaPrivileged(
+        packageName: String,
+        apkFiles: List<File>,
+        uninstallFirst: Boolean,
+        shell: RootShell,
+        shizuku: ShizukuBridge?
+    ): String {
+        require(packageName.matches(PKG_REGEX)) { "Pacote inválido." }
+        if (apkFiles.isEmpty()) error("Nenhum APK para instalar.")
+        val useRoot = shell.rootCheck()
+        val runner: (String) -> ShellOutput = when {
+            useRoot -> shell::runRoot
+            shizuku?.isReady() == true -> shizuku::runCommand
+            else -> error("Root ou Shizuku necessário para instalação silenciosa.")
+        }
+        val modeTag = if (useRoot) "Root" else "Shizuku"
+        val res = installRemoteApkPathsViaRunner(packageName, apkFiles.map { it.absolutePath }, uninstallFirst, runner)
+        return if (res.success) {
+            "OK $packageName instalado (${apkFiles.size} APK(s)) via $modeTag!"
+        } else {
+            "Erro na instalação via $modeTag: ${res.combinedOutput()}"
+        }
+    }
+
+    fun launchAppClean(
+        context: Context,
+        packageName: String,
+        shell: RootShell,
+        shizuku: ShizukuBridge? = null
+    ): String {
         if (shell.rootCheck()) {
             val r = shell.runRoot(
                 "am force-stop '$packageName' && sleep 0.35 && monkey -p '$packageName' -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 && echo OK"
             )
             if (r.success) return "OK $packageName reiniciado e aberto via Root"
+        } else if (shizuku?.isReady() == true) {
+            val r = shizuku.runCommand(
+                "am force-stop '$packageName' && sleep 0.35 && monkey -p '$packageName' -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 && echo OK"
+            )
+            if (r.success) return "OK $packageName reiniciado e aberto via Shizuku"
         }
         val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
             ?: return "Erro: app $packageName não encontrado para abrir."
@@ -518,61 +856,71 @@ object DriverInjectorEngine {
         return "OK $packageName aberto"
     }
 
-    fun verifyAppDriverRoot(
+    fun verifyAppDriver(
         packageName: String,
         appLabel: String,
         driver: VulkanDriverPackage?,
-        shell: RootShell
+        shell: RootShell,
+        shizuku: ShizukuBridge? = null
     ): VulkanVerificationResult {
         val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
         val drvName = driver?.name ?: "Padrão do Sistema"
-        if (!shell.rootCheck()) {
+        val useRoot = shell.rootCheck()
+        val useShizuku = !useRoot && (shizuku?.isReady() == true)
+
+        if (!useRoot && !useShizuku) {
             return VulkanVerificationResult(
                 packageName = packageName,
                 appLabel = appLabel,
                 driverName = drvName,
                 status = VulkanLoadStatus.APP_NOT_RUNNING,
-                summary = "Verificação ao vivo de /proc/<pid>/maps requer Root. Sem Root, confirme pelo Toast 'KLEE Driver: ...' ou no Vulkan Caps Viewer.",
+                summary = "Verificação ao vivo requer Root ou Shizuku. Sem ambos, confirme pelo Toast 'KLEE Driver: ...' ou no Vulkan Caps Viewer.",
                 timestamp = ts
             )
         }
 
-        val pkgRegex = packageName.replace(".", "\\.")
-        val script =
-            "( " +
-            "pids=\$(pidof '$packageName' 2>/dev/null); " +
-            "if [ -z \"\$pids\" ]; then " +
-            "  pids=\$(ps -A -o PID,NAME 2>/dev/null | awk -v pkg='$packageName' '\$2 == pkg || index(\$2, pkg \":\") == 1 {printf \"%s \", \$1}'); " +
-            "fi; " +
-            "main_pid=\$(printf '%s' \"\$pids\" | awk '{print \$1}'); " +
-            "printf 'PID|%s\\n' \"\$main_pid\"; " +
-            "if [ -r '/data/user/0/$packageName/files/klee_adrenotools/boot_trace.txt' ]; then " +
-            "  tail -n 40 '/data/user/0/$packageName/files/klee_adrenotools/boot_trace.txt' 2>/dev/null | sed 's/^/TRACE|/'; " +
-            "fi; " +
-            "if [ -n \"\$pids\" ]; then " +
-            "  cnt=0; " +
-            "  for p in \$pids; do " +
-            "    [ -r \"/proc/\$p/maps\" ] || continue; " +
-            "    grep -iE 'vulkan|panvk|panfrost|turnip|freedreno|mali|adreno|angle|klee_adrenotools|klee_vk_bridge|libhook_impl|libmain_hook|memfd' \"/proc/\$p/maps\" 2>/dev/null | " +
-            "      awk 'NF>=6 { key=\$5\"|\"\$6; if (!seen[key]++) printf \"MAP|%s|%s\\n\", \$5, \$6 }'; " +
-            "    cnt=\$((cnt + 1)); [ \"\$cnt\" -ge 3 ] && break; " +
-            "  done; " +
-            "  if [ -n \"\$main_pid\" ]; then " +
-            "    logcat -d -t 3000 --pid=\"\$main_pid\" 2>/dev/null | " +
-            "      grep -iE 'KLEE-Bootstrap|KLEE-Bridge|KLEE-Hooks|hook_impl|adrenotools|vulkan|panvk|panfrost|turnip|mesa|dlopen|angle|avc|denied|fatal|sigsegv|sigabrt|VK_ERROR' | " +
-            "      tail -n 30 | sed 's/^/LOG|/'; " +
-            "  fi; " +
-            "else " +
-            "  logcat -b crash -d -t 200 2>/dev/null | " +
-            "    awk -v pkg='$packageName' 'BEGIN { keep=0; buf=\"\"; last=\"\" } " +
-            "      /FATAL EXCEPTION:|\\*\\*\\* \\*\\*\\* \\*\\*\\*/ { if (keep && buf != \"\") last = buf; buf = \$0 \"\\n\"; keep = 0; next } " +
-            "      { buf = buf \$0 \"\\n\"; if (index(\$0, pkg) > 0) keep = 1 } " +
-            "      END { if (keep && buf != \"\") last = buf; printf \"%s\", last }' | " +
-            "    tail -n 35 | sed 's/^/GLOG|/'; " +
-            "fi " +
-            ")"
+        val runner: (String) -> ShellOutput = if (useRoot) shell::runReadOnly else shizuku!!::runCommand
 
-        val r = shell.runReadOnly(script)
+        val script = buildString {
+            append("( ")
+            append("pids=\$(pidof '$packageName' 2>/dev/null); ")
+            append("if [ -z \"\$pids\" ]; then ")
+            append("  pids=\$(ps -A -o PID,NAME 2>/dev/null | awk -v pkg='$packageName' '\$2 == pkg || index(\$2, pkg \":\") == 1 {printf \"%s \", \$1}'); ")
+            append("fi; ")
+            append("main_pid=\$(printf '%s' \"\$pids\" | awk '{print \$1}'); ")
+            append("printf 'PID|%s\\n' \"\$main_pid\"; ")
+            if (useRoot) {
+                append("if [ -r '/data/user/0/$packageName/files/klee_adrenotools/boot_trace.txt' ]; then ")
+                append("  tail -n 40 '/data/user/0/$packageName/files/klee_adrenotools/boot_trace.txt' 2>/dev/null | sed 's/^/TRACE|/'; ")
+                append("fi; ")
+            }
+            append("if [ -n \"\$pids\" ]; then ")
+            if (useRoot) {
+                append("  cnt=0; ")
+                append("  for p in \$pids; do ")
+                append("    [ -r \"/proc/\$p/maps\" ] || continue; ")
+                append("    grep -iE 'vulkan|panvk|panfrost|turnip|freedreno|mali|adreno|angle|klee_adrenotools|klee_vk_bridge|libhook_impl|libmain_hook|memfd' \"/proc/\$p/maps\" 2>/dev/null | ")
+                append("      awk 'NF>=6 { key=\$5\"|\"\$6; if (!seen[key]++) printf \"MAP|%s|%s\\n\", \$5, \$6 }'; ")
+                append("    cnt=\$((cnt + 1)); [ \"\$cnt\" -ge 3 ] && break; ")
+                append("  done; ")
+            }
+            append("  if [ -n \"\$main_pid\" ]; then ")
+            append("    logcat -d -t 3000 --pid=\"\$main_pid\" 2>/dev/null | ")
+            append("      grep -iE 'KLEE-Bootstrap|KLEE-Bridge|KLEE-Hooks|hook_impl|adrenotools|vulkan|panvk|panfrost|turnip|mesa|dlopen|angle|avc|denied|fatal|sigsegv|sigabrt|VK_ERROR|setenv' | ")
+            append("      tail -n 40 | sed 's/^/LOG|/'; ")
+            append("  fi; ")
+            append("else ")
+            append("  logcat -b crash -d -t 200 2>/dev/null | ")
+            append("    awk -v pkg='$packageName' 'BEGIN { keep=0; buf=\"\"; last=\"\" } ")
+            append("      /FATAL EXCEPTION:|\\*\\*\\* \\*\\*\\* \\*\\*\\*/ { if (keep && buf != \"\") last = buf; buf = \$0 \"\\n\"; keep = 0; next } ")
+            append("      { buf = buf \$0 \"\\n\"; if (index(\$0, pkg) > 0) keep = 1 } ")
+            append("      END { if (keep && buf != \"\") last = buf; printf \"%s\", last }' | ")
+            append("    tail -n 35 | sed 's/^/GLOG|/'; ")
+            append("fi ")
+            append(")")
+        }
+
+        val r = runner(script)
         var pid: Int? = null
         val mapped = mutableListOf<String>()
         val seen = linkedSetOf<String>()
@@ -597,13 +945,20 @@ object DriverInjectorEngine {
         val angleLoaded = mapped.any {
             val l = it.lowercase(Locale.US)
             l.contains("libegl_angle") || l.contains("libglesv2_angle")
+        } || combinedLogs.any { it.contains("ANGLE", true) && it.contains("libEGL_angle", true) }
+
+        val logConfirmedCustom = combinedLogs.any { log ->
+            log.contains("KLEE AdrenoTools ACTIVE", true) ||
+                log.contains("adrenotools_open_libvulkan SUCCEEDED", true) ||
+                log.contains("KLEE AdrenoTools pipeline ACTIVE", true)
         }
         val adrenoActive = mapped.any {
             val l = it.lowercase(Locale.US)
             l.contains("klee_adrenotools/driver/") || l.contains("libvulkan_panfrost") || l.contains("libvulkan_freedreno") || l.contains("turnip") ||
                 (driver != null && l.contains(driver.primaryLibName.lowercase(Locale.US))) ||
-                (l.contains("libhook_impl") && combinedLogs.any { log -> log.contains("adrenotools_open_libvulkan SUCCEEDED", true) })
-        }
+                (l.contains("libhook_impl") && logConfirmedCustom)
+        } || logConfirmedCustom
+
         val hasStockVulkan = mapped.any {
             val n = it.substringAfterLast('/').lowercase(Locale.US)
             n.startsWith("vulkan.") && n.endsWith(".so")
@@ -613,12 +968,13 @@ object DriverInjectorEngine {
                 it.contains("adrenotools_open_libvulkan FAILED", true) || it.contains("SIGSEGV", true)
         }
 
+        val viaTag = if (useRoot) "Root" else "Shizuku"
         val status: VulkanLoadStatus
         val summary: String
         when {
             pid == null && hasCrash -> {
                 status = VulkanLoadStatus.ERROR_DETECTED
-                summary = "$appLabel fechou/crashou ao abrir. Confira o log abaixo (verifique se possui Anti-Tamper)."
+                summary = "$appLabel fechou/crashou ao abrir ($viaTag). Confira o log abaixo (verifique se possui Anti-Tamper)."
             }
             pid == null -> {
                 status = VulkanLoadStatus.APP_NOT_RUNNING
@@ -626,11 +982,11 @@ object DriverInjectorEngine {
             }
             adrenoActive -> {
                 status = VulkanLoadStatus.LOADED_CUSTOM
-                summary = "Driver '$drvName' CARREGADO via AdrenoTools (PID $pid)${if (angleLoaded) " + ANGLE" else ""}!"
+                summary = "Driver '$drvName' CARREGADO via AdrenoTools (PID $pid · $viaTag)${if (angleLoaded) " + ANGLE" else ""}!"
             }
             hasCrash -> {
                 status = VulkanLoadStatus.ERROR_DETECTED
-                summary = "Erro detectado no processo $appLabel (PID $pid). Veja o logcat abaixo."
+                summary = "Erro detectado no processo $appLabel (PID $pid · $viaTag). Veja o logcat abaixo."
             }
             hasStockVulkan -> {
                 status = VulkanLoadStatus.LOADED_STOCK
@@ -638,7 +994,11 @@ object DriverInjectorEngine {
             }
             else -> {
                 status = VulkanLoadStatus.VULKAN_NOT_MAPPED
-                summary = "$appLabel (PID $pid) ainda não mapeou Vulkan${if (angleLoaded) " (ANGLE ativo)" else ""}."
+                summary = if (useShizuku) {
+                    "$appLabel está rodando (PID $pid · Shizuku), sem log KLEE-Bootstrap ainda (verifique se o APK injetado está instalado)."
+                } else {
+                    "$appLabel (PID $pid) ainda não mapeou Vulkan${if (angleLoaded) " (ANGLE ativo)" else ""}."
+                }
             }
         }
 
@@ -667,11 +1027,12 @@ object DriverInjectorEngine {
         lastVerification: VulkanVerificationResult?,
         logs: List<ActionLogEntry>
     ): String = buildString {
-        appendLine("=== KLEE Driver Injector v1.2.0 - Relatório de Diagnóstico ===")
+        appendLine("=== KLEE Driver Injector v1.3.0 - Relatório de Diagnóstico ===")
         appendLine("Dispositivo: ${status.deviceModel} (${status.hardwareSoc})")
         appendLine("Sistema: ${status.androidVersion}")
         appendLine("Modo: ${status.rootDetail}")
-        if (status.hasRoot) {
+        appendLine("Shizuku: binder=${status.shizukuAlive}, autorizado=${status.shizukuGranted}, uid=${status.shizukuUid}")
+        if (status.hasRoot || status.hasShizuku) {
             appendLine("Props: ro.hardware.vulkan=${status.roHardwareVulkan.ifBlank { "(vazio)" }} · ro.hardware.egl=${status.roHardwareEgl.ifBlank { "(vazio)" }}")
             appendLine("ANGLE global: ${status.angleAppsSummary}")
         }
@@ -697,7 +1058,8 @@ object DriverInjectorEngine {
             val api = AppGraphicsApiDetector.getCached(r.packageName)
             val aTag = api?.let { " [API: ${it.kind.shortLabel}${if (it.runtimeConfirmed) " ✓" else ""}]" }.orEmpty()
             val tTag = if (api?.antiTamperWarning != null) " [ANTI-TAMPER]" else ""
-            appendLine("  ${r.appLabel} (${r.packageName})$pTag$aTag$tTag: driver=${r.vulkanDriverId}, angle=${r.forceVulkanAngle}")
+            val eTag = if (r.envVars.isNotEmpty()) " [ENV: ${r.envVars.entries.joinToString(",") { "${it.key}=${it.value}" }}]" else ""
+            appendLine("  ${r.appLabel} (${r.packageName})$pTag$aTag$tTag$eTag: driver=${r.vulkanDriverId}, angle=${r.forceVulkanAngle}")
         }
         if (lastVerification != null) {
             appendLine()
@@ -712,26 +1074,30 @@ object DriverInjectorEngine {
         logs.forEach { l ->
             appendLine("[${if (l.isError) "ERR" else "OK "} ${l.timestamp}] ${l.action} => ${l.detail}")
         }
-        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.2.0 ===")
+        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.3.0 ===")
     }
 
-    // ---------- Internal Root Install Helpers ----------
+    // ---------- Internal Privileged Install Helpers (Root & Shizuku) ----------
 
     private fun installApkSetViaRoot(
         packageName: String,
         apkFiles: List<File>,
         uninstallFirst: Boolean,
         shell: RootShell
-    ): ShellOutput {
-        val paths = apkFiles.map { it.absolutePath }
-        return installRemoteApkPathsViaRoot(packageName, paths, uninstallFirst, shell)
-    }
+    ): ShellOutput = installRemoteApkPathsViaRunner(packageName, apkFiles.map { it.absolutePath }, uninstallFirst, shell::runRoot)
 
     private fun installRemoteApkPathsViaRoot(
         packageName: String,
         apkPaths: List<String>,
         uninstallFirst: Boolean,
         shell: RootShell
+    ): ShellOutput = installRemoteApkPathsViaRunner(packageName, apkPaths, uninstallFirst, shell::runRoot)
+
+    private fun installRemoteApkPathsViaRunner(
+        packageName: String,
+        apkPaths: List<String>,
+        uninstallFirst: Boolean,
+        runner: (String) -> ShellOutput
     ): ShellOutput {
         val stageDir = "/data/local/tmp/klee_di_install_$packageName"
         val script = buildString {
@@ -757,6 +1123,6 @@ object DriverInjectorEngine {
             append("rm -rf '$stageDir'; ")
             append("echo \"\$out\"; exit \$rc )")
         }
-        return shell.runRoot(script)
+        return runner(script)
     }
 }

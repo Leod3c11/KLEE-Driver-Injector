@@ -1,5 +1,8 @@
 package dev.klee.driverinjector.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,31 +17,38 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Build
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FileOpen
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.klee.driverinjector.AppDriverRule
 import dev.klee.driverinjector.AppGraphicsApiInfo
 import dev.klee.driverinjector.DeviceSystemStatus
+import dev.klee.driverinjector.ExternalArchivePreview
 import dev.klee.driverinjector.GraphicsApiKind
 import dev.klee.driverinjector.InstalledAppEntry
+import dev.klee.driverinjector.MesaEnvPresets
 import dev.klee.driverinjector.NoRootPatchedBundle
 import dev.klee.driverinjector.VulkanDriverPackage
 import dev.klee.driverinjector.VulkanVerificationResult
@@ -48,6 +58,7 @@ import dev.klee.driverinjector.ui.components.SelectorBox
 import dev.klee.driverinjector.ui.components.StatusPill
 import dev.klee.driverinjector.ui.components.VerificationCard
 import dev.klee.driverinjector.ui.theme.InjectorColors
+import java.util.Locale
 
 @Composable
 fun AppsScreen(
@@ -60,12 +71,15 @@ fun AppsScreen(
     installedRulePackages: Set<String>,
     rootBackupPackages: Set<String>,
     noRootBundles: Map<String, NoRootPatchedBundle>,
+    externalPreview: ExternalArchivePreview?,
+    externalBundle: NoRootPatchedBundle?,
     appGraphicsApis: Map<String, AppGraphicsApiInfo>,
     lastVerification: VulkanVerificationResult?,
     progressText: String?,
     busy: Boolean,
     onToggleForceNoRoot: (Boolean) -> Unit,
     onRecheckRoot: () -> Unit,
+    onRequestShizuku: () -> Unit,
     onLoadApps: () -> Unit,
     onDetectApi: (String) -> Unit,
     onSaveRule: (AppDriverRule) -> Unit,
@@ -77,15 +91,28 @@ fun AppsScreen(
     onBuildNoRootApk: (AppDriverRule) -> Unit,
     onInstallNoRootApk: (String) -> Unit,
     onUninstallOriginal: (String) -> Unit,
-    onCopyAdbAngle: (String, Boolean) -> Unit
+    onApplyAngleNow: (AppDriverRule) -> Unit,
+    onCopyAdbAngle: (String, Boolean) -> Unit,
+    onInspectExternalArchive: (Uri) -> Unit,
+    onDismissExternalPreview: () -> Unit,
+    onPatchExternalArchive: (ExternalArchivePreview, String, Map<String, String>, Boolean) -> Unit,
+    onInstallExternalBundle: () -> Unit,
+    onDismissExternalBundle: () -> Unit
 ) {
     val effectiveRoot = systemStatus.hasRoot && !forceNoRootMode
+    val effectiveShizuku = !effectiveRoot && systemStatus.hasShizuku
 
     var showPicker by remember { mutableStateOf(false) }
     var editingRule by remember { mutableStateOf<AppDriverRule?>(null) }
     var editingIsNew by remember { mutableStateOf(false) }
     var confirmInjectRule by remember { mutableStateOf<AppDriverRule?>(null) }
     var confirmRestoreRule by remember { mutableStateOf<AppDriverRule?>(null) }
+
+    val externalArchiveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) onInspectExternalArchive(uri)
+    }
 
     Column(
         modifier = Modifier
@@ -98,22 +125,51 @@ fun AppsScreen(
             title = "KLEE Driver Injector",
             subtitle = "Injeção de drivers Vulkan (PanVK / Turnip) · Sem Zygisk",
             trailing = {
-                FilledTonalButton(
-                    onClick = {
-                        if (installedApps.isEmpty()) onLoadApps()
-                        showPicker = true
-                    },
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("App")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = { externalArchiveLauncher.launch(arrayOf("*/*")) },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(".APK/.XAPK", style = MaterialTheme.typography.labelMedium)
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            if (installedApps.isEmpty()) onLoadApps()
+                            showPicker = true
+                        },
+                        enabled = !busy,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("App", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         )
 
-        // Hybrid Mode Status Card
-        val modeAccent = if (effectiveRoot) InjectorColors.Success else InjectorColors.Primary
+        // Hybrid Mode Status Card (Root / Shizuku / No-Root)
+        val modeAccent = when {
+            effectiveRoot -> InjectorColors.Success
+            effectiveShizuku -> InjectorColors.Angle
+            else -> InjectorColors.Primary
+        }
+        val modeTitle = when {
+            effectiveRoot -> "Modo Root (Automático)"
+            effectiveShizuku -> "Modo Shizuku (Sem Root · Power)"
+            else -> "Modo Sem Root (Universal)"
+        }
+        val modeBadge = when {
+            effectiveRoot -> "ROOT"
+            effectiveShizuku -> "SHIZUKU"
+            else -> "NO-ROOT"
+        }
+
         InjectorCard(
             modifier = Modifier.fillMaxWidth(),
             accentBorder = modeAccent.copy(alpha = 0.5f)
@@ -135,24 +191,30 @@ fun AppsScreen(
                             .background(modeAccent.copy(alpha = 0.16f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Security, contentDescription = null, tint = modeAccent)
+                        Icon(
+                            if (effectiveShizuku) Icons.Rounded.Bolt else Icons.Rounded.Security,
+                            contentDescription = null,
+                            tint = modeAccent
+                        )
                     }
                     Column {
                         Text(
-                            if (effectiveRoot) "Modo Root (Automático)" else "Modo Sem Root (Universal)",
+                            modeTitle,
                             color = InjectorColors.TextPrimary,
                             style = MaterialTheme.typography.titleSmall
                         )
                         Text(
-                            if (effectiveRoot) systemStatus.rootDetail
+                            if (effectiveRoot || effectiveShizuku) systemStatus.rootDetail
+                            else if (systemStatus.shizukuAlive && !systemStatus.shizukuGranted) systemStatus.rootDetail
                             else "Embute o driver .zip no APK e instala via Android PackageInstaller",
                             color = InjectorColors.TextSecondary,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
-                StatusPill(if (effectiveRoot) "ROOT" else "NO-ROOT", modeAccent)
+                StatusPill(modeBadge, modeAccent)
             }
+
             if (systemStatus.hasRoot) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -174,20 +236,43 @@ fun AppsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        "Usa KernelSU/Magisk? Conceda Root ao app e toque em Revalidar para modo 1-toque.",
+                        when {
+                            effectiveShizuku -> "Shizuku pronto: instale APKs, aplique ANGLE e verifique logcat sem PC."
+                            systemStatus.shizukuAlive && !systemStatus.shizukuGranted ->
+                                "Shizuku em execução! Toque em Autorizar para ativar ANGLE e instalação 1-toque."
+                            else -> "Usa KernelSU/Magisk ou Shizuku? Ative o serviço e toque em Revalidar."
+                        },
                         color = InjectorColors.TextMuted,
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
-                    OutlinedButton(
-                        onClick = onRecheckRoot,
-                        enabled = !busy,
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Revalidar", style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (systemStatus.shizukuAlive && !systemStatus.shizukuGranted) {
+                            FilledTonalButton(
+                                onClick = onRequestShizuku,
+                                enabled = !busy,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = InjectorColors.Angle.copy(alpha = 0.20f),
+                                    contentColor = InjectorColors.Angle
+                                )
+                            ) {
+                                Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Autorizar", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onRecheckRoot,
+                            enabled = !busy,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Revalidar", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
@@ -211,6 +296,143 @@ fun AppsScreen(
             }
         }
 
+        // External Archive Ready Card (.apk / .apks / .xapk)
+        if (externalBundle != null) {
+            val extIsInstalled = installedRulePackages.contains(externalBundle.packageName)
+            val extIsPatched = patchedPackages.contains(externalBundle.packageName)
+            val extNeedsUninstallFirst = extIsInstalled && !extIsPatched
+            val canPrivilegedInstall = effectiveRoot || systemStatus.hasShizuku
+
+            InjectorCard(
+                modifier = Modifier.fillMaxWidth(),
+                accentBorder = InjectorColors.Success.copy(alpha = 0.65f)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "APK Externo Pronto: ${externalBundle.appLabel}",
+                            color = InjectorColors.TextPrimary,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            externalBundle.packageName,
+                            color = InjectorColors.TextMuted,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(onClick = onDismissExternalBundle, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Fechar", tint = InjectorColors.TextMuted, modifier = Modifier.size(16.dp))
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    StatusPill("${externalBundle.apkFiles.size} APK(s)", InjectorColors.Success)
+                    StatusPill("VK: ${externalBundle.driverTitle}", InjectorColors.Vulkan)
+                    if (externalBundle.envCount > 0) {
+                        StatusPill("ENV: ${externalBundle.envCount}", InjectorColors.Primary)
+                    }
+                }
+
+                Text(
+                    "Exportado em ${externalBundle.downloadsHint}",
+                    color = InjectorColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall
+                )
+
+                if (externalBundle.hasObbNotice) {
+                    Text(
+                        "⚠ Este .xapk contém arquivos OBB/dados extras. Copie a pasta OBB para Android/obb/${externalBundle.packageName}/ após instalar.",
+                        color = InjectorColors.Warning,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+
+                if (canPrivilegedInstall) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (extNeedsUninstallFirst) {
+                            OutlinedButton(
+                                onClick = { onUninstallOriginal(externalBundle.packageName) },
+                                enabled = !busy,
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Desinstalar", maxLines = 1)
+                            }
+                        }
+                        Button(
+                            onClick = onInstallExternalBundle,
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = InjectorColors.Success,
+                                contentColor = Color.Black
+                            )
+                        ) {
+                            Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                "Instalar (${if (effectiveRoot) "Root" else "Shizuku"} · 1 Toque)",
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (extNeedsUninstallFirst) {
+                            Button(
+                                onClick = { onUninstallOriginal(externalBundle.packageName) },
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = InjectorColors.Warning,
+                                    contentColor = Color.Black
+                                )
+                            ) {
+                                Text("1. Desinstalar", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            }
+                        }
+                        Button(
+                            onClick = onInstallExternalBundle,
+                            enabled = !busy,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = InjectorColors.Success,
+                                contentColor = Color.Black
+                            )
+                        ) {
+                            Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                if (extNeedsUninstallFirst) "2. Instalar" else "Instalar APK",
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         if (lastVerification != null) {
             VerificationCard(lastVerification)
         }
@@ -225,7 +447,7 @@ fun AppsScreen(
                 ) {
                     Icon(Icons.Rounded.Apps, contentDescription = null, tint = InjectorColors.Primary)
                     Text(
-                        "Nenhum app adicionado ainda. Importe um driver .zip na aba Drivers e toque em \"+ App\" para escolher um jogo ou aplicativo (ex.: Vulkan Caps Viewer, PPSSPP).",
+                        "Nenhum app adicionado ainda. Importe um driver .zip na aba Drivers e toque em \"+ App\" (app instalado) ou \".APK/.XAPK\" (arquivo do armazenamento).",
                         color = InjectorColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -290,6 +512,7 @@ fun AppsScreen(
                         }
                         driverDisplay?.let { StatusPill("VK: $it", InjectorColors.Vulkan) }
                         if (rule.forceVulkanAngle) StatusPill("ANGLE ON", InjectorColors.Angle)
+                        if (rule.envVars.isNotEmpty()) StatusPill("ENV: ${rule.envVars.size}", InjectorColors.Primary)
                     }
 
                     if (effectiveRoot) {
@@ -372,7 +595,7 @@ fun AppsScreen(
                             }
                         }
                     } else {
-                        // No-Root Mode Actions: Build Embedded APK -> Uninstall Original -> Install via PackageInstaller
+                        // Shizuku / No-Root Mode Actions: Build Embedded APK -> Install (1-tap Shizuku or 2-step PackageInstaller)
                         Button(
                             onClick = { confirmInjectRule = rule },
                             enabled = !busy && driverDisplay != null,
@@ -392,53 +615,31 @@ fun AppsScreen(
                         if (bundle != null) {
                             val isCurrentlyInstalled = installedRulePackages.contains(rule.packageName)
                             val needsUninstallFirst = isCurrentlyInstalled && !isPatched
+                            val envInfo = if (bundle.envCount > 0) " · ${bundle.envCount} env" else ""
                             Text(
-                                "APK pronto (${bundle.apkFiles.size} arquivo(s) · ${bundle.driverTitle}) em ${bundle.downloadsHint}",
+                                "APK pronto (${bundle.apkFiles.size} arquivo(s) · ${bundle.driverTitle}$envInfo) em ${bundle.downloadsHint}",
                                 color = InjectorColors.Success,
                                 style = MaterialTheme.typography.labelSmall
                             )
-                            Text(
-                                when {
-                                    needsUninstallFirst -> "⚠ Passo 1 obrigatório: desinstale o app original antes de instalar (assinatura diferente)."
-                                    isPatched -> "✓ App já usa assinatura KLEE — pode tocar direto em '2. Instalar' para atualizar o driver."
-                                    else -> "✓ Original removido! Agora toque em '2. Instalar' para instalar o APK com driver."
-                                },
-                                color = if (needsUninstallFirst) InjectorColors.Warning else InjectorColors.Success,
-                                style = MaterialTheme.typography.labelSmall
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                if (needsUninstallFirst) {
-                                    Button(
-                                        onClick = { onUninstallOriginal(rule.packageName) },
-                                        enabled = !busy,
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = InjectorColors.Warning,
-                                            contentColor = Color.Black
-                                        )
-                                    ) {
-                                        Text("1. Desinstalar", fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { onInstallNoRootApk(rule.packageName) },
-                                        enabled = !busy,
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("2. Instalar", maxLines = 1)
-                                    }
-                                } else {
-                                    if (isCurrentlyInstalled) {
+
+                            if (effectiveShizuku) {
+                                Text(
+                                    if (needsUninstallFirst) {
+                                        "⚡ Shizuku ativo: se o original tiver assinatura diferente, desinstale antes ou tente instalar direto."
+                                    } else {
+                                        "⚡ Shizuku ativo: instalação silenciosa de todos os splits em 1 toque."
+                                    },
+                                    color = if (needsUninstallFirst) InjectorColors.Warning else InjectorColors.Angle,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (needsUninstallFirst) {
                                         OutlinedButton(
                                             onClick = { onUninstallOriginal(rule.packageName) },
                                             enabled = !busy,
-                                            modifier = Modifier.weight(1f),
                                             shape = RoundedCornerShape(10.dp)
                                         ) {
                                             Text("Desinstalar", maxLines = 1)
@@ -454,42 +655,158 @@ fun AppsScreen(
                                             contentColor = Color.Black
                                         )
                                     ) {
-                                        Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("2. Instalar", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text("Instalar (Shizuku · 1 Toque)", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    when {
+                                        needsUninstallFirst -> "⚠ Passo 1 obrigatório: desinstale o app original antes de instalar (assinatura diferente)."
+                                        isPatched -> "✓ App já usa assinatura KLEE — pode tocar direto em '2. Instalar' para atualizar o driver."
+                                        else -> "✓ Original removido! Agora toque em '2. Instalar' para instalar o APK com driver."
+                                    },
+                                    color = if (needsUninstallFirst) InjectorColors.Warning else InjectorColors.Success,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (needsUninstallFirst) {
+                                        Button(
+                                            onClick = { onUninstallOriginal(rule.packageName) },
+                                            enabled = !busy,
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = InjectorColors.Warning,
+                                                contentColor = Color.Black
+                                            )
+                                        ) {
+                                            Text("1. Desinstalar", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { onInstallNoRootApk(rule.packageName) },
+                                            enabled = !busy,
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("2. Instalar", maxLines = 1)
+                                        }
+                                    } else {
+                                        if (isCurrentlyInstalled) {
+                                            OutlinedButton(
+                                                onClick = { onUninstallOriginal(rule.packageName) },
+                                                enabled = !busy,
+                                                modifier = Modifier.weight(1f),
+                                                shape = RoundedCornerShape(10.dp)
+                                            ) {
+                                                Text("Desinstalar", maxLines = 1)
+                                            }
+                                        }
+                                        Button(
+                                            onClick = { onInstallNoRootApk(rule.packageName) },
+                                            enabled = !busy,
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = InjectorColors.Success,
+                                                contentColor = Color.Black
+                                            )
+                                        ) {
+                                            Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("2. Instalar", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { onLaunchApp(rule) },
-                                enabled = !busy,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp)
+                        if (effectiveShizuku) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Abrir App", maxLines = 1)
-                            }
-                            if (rule.forceVulkanAngle || api?.kind == GraphicsApiKind.OPENGL_ES) {
-                                FilledTonalButton(
-                                    onClick = { onCopyAdbAngle(rule.packageName, true) },
+                                Button(
+                                    onClick = { onLaunchApp(rule) },
                                     enabled = !busy,
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (isPatched) InjectorColors.Success else InjectorColors.Primary,
+                                        contentColor = Color.Black
+                                    )
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (isPatched) "Lançar" else "Abrir", fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = { onVerifyNow(rule) },
+                                    enabled = !busy,
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Verificar", maxLines = 1)
+                                }
+                            }
+                            if (rule.forceVulkanAngle || api?.kind == GraphicsApiKind.OPENGL_ES) {
+                                FilledTonalButton(
+                                    onClick = { onApplyAngleNow(rule) },
+                                    enabled = !busy,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = InjectorColors.Angle.copy(alpha = 0.16f),
+                                        containerColor = InjectorColors.Angle.copy(alpha = 0.18f),
                                         contentColor = InjectorColors.Angle
                                     )
                                 ) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        if (rule.forceVulkanAngle) "Aplicar ANGLE ON (Shizuku · 1 Toque)"
+                                        else "Aplicar ANGLE OFF (Shizuku · 1 Toque)",
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onLaunchApp(rule) },
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("ADB ANGLE", maxLines = 1)
+                                    Text("Abrir App", maxLines = 1)
+                                }
+                                if (rule.forceVulkanAngle || api?.kind == GraphicsApiKind.OPENGL_ES) {
+                                    FilledTonalButton(
+                                        onClick = { onCopyAdbAngle(rule.packageName, true) },
+                                        enabled = !busy,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = InjectorColors.Angle.copy(alpha = 0.16f),
+                                            contentColor = InjectorColors.Angle
+                                        )
+                                    ) {
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("ADB ANGLE", maxLines = 1)
+                                    }
                                 }
                             }
                         }
@@ -528,18 +845,27 @@ fun AppsScreen(
                             Text(antiTamper, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.bodySmall)
                         }
                     }
+                    val envLine = if (target.envVars.isNotEmpty()) {
+                        "\n• ${target.envVars.size} variável(is) de ambiente Mesa/PanVK/Turnip serão aplicadas nativamente no boot."
+                    } else ""
                     Text(
                         if (effectiveRoot) {
                             "Modo Root:\n" +
                                 "1. Faz backup intacto do(s) APK(s) originais.\n" +
                                 "2. Injeta libadrenotools + hooks Android 16 (sem Zygisk).\n" +
-                                "3. Reassina e instala automaticamente.\n\n" +
-                                "Depois de injetado, você pode trocar de driver instantaneamente ao tocar em 'Lançar' e restaurar o original a qualquer momento."
+                                "3. Reassina e instala automaticamente.$envLine\n\n" +
+                                "Depois de injetado, você pode trocar de driver e variáveis de ambiente instantaneamente ao tocar em 'Lançar'."
+                        } else if (effectiveShizuku) {
+                            "Modo Shizuku:\n" +
+                                "1. Lê o APK instalado de ${target.appLabel} (inclusive splits).\n" +
+                                "2. Embute o driver Vulkan + libadrenotools + variáveis de ambiente direto no APK.\n" +
+                                "3. Reassina e salva em Download/KLEE-Driver-Injector/.$envLine\n\n" +
+                                "Depois, toque em 'Instalar (Shizuku · 1 Toque)'!"
                         } else {
                             "Modo Sem Root:\n" +
                                 "1. Lê o APK instalado de ${target.appLabel} (inclusive splits).\n" +
                                 "2. Embute o driver Vulkan selecionado + libadrenotools direto no APK.\n" +
-                                "3. Reassina e salva em Download/KLEE-Driver-Injector/.\n\n" +
+                                "3. Reassina e salva em Download/KLEE-Driver-Injector/.$envLine\n\n" +
                                 "Depois, toque em '1. Desinstalar' (para remover a assinatura original) e '2. Instalar'!"
                         },
                         color = InjectorColors.TextSecondary,
@@ -623,11 +949,24 @@ fun AppsScreen(
             detectedApi = appGraphicsApis[rule.packageName],
             drivers = drivers,
             effectiveRoot = effectiveRoot,
+            hasShizuku = effectiveShizuku,
             onDetectApi = { onDetectApi(rule.packageName) },
             onDismiss = { editingRule = null },
             onSave = { updated ->
                 editingRule = null
                 onSaveRule(updated)
+            }
+        )
+    }
+
+    externalPreview?.let { preview ->
+        ExternalArchivePatchDialog(
+            preview = preview,
+            drivers = drivers,
+            busy = busy,
+            onDismiss = onDismissExternalPreview,
+            onConfirmPatch = { driverId, envVars, addRule ->
+                onPatchExternalArchive(preview, driverId, envVars, addRule)
             }
         )
     }
@@ -638,6 +977,96 @@ private fun apiColor(kind: GraphicsApiKind): Color = when (kind) {
     GraphicsApiKind.OPENGL_ES -> InjectorColors.Angle
     GraphicsApiKind.HYBRID -> InjectorColors.Primary
     GraphicsApiKind.UNKNOWN -> InjectorColors.TextMuted
+}
+
+@Composable
+private fun MesaEnvVarsEditor(
+    envText: String,
+    onEnvTextChange: (String) -> Unit
+) {
+    val parsed = remember(envText) { MesaEnvPresets.parseText(envText) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(InjectorColors.Surface)
+            .border(1.dp, InjectorColors.Border, RoundedCornerShape(10.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(Icons.Rounded.Tune, contentDescription = null, tint = InjectorColors.Primary, modifier = Modifier.size(16.dp))
+                Text(
+                    "Variáveis Mesa / PanVK / Turnip",
+                    color = InjectorColors.TextPrimary,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+            if (parsed.isNotEmpty()) {
+                StatusPill("${parsed.size} ativa(s)", InjectorColors.Primary)
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            MesaEnvPresets.ALL.forEach { preset ->
+                val isSelected = parsed[preset.key] == preset.value
+                FilterChip(
+                    selected = isSelected,
+                    onClick = {
+                        val updated = MesaEnvPresets.togglePreset(parsed, preset)
+                        onEnvTextChange(MesaEnvPresets.formatText(updated))
+                    },
+                    label = {
+                        Text(
+                            preset.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1
+                        )
+                    }
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = envText,
+            onValueChange = onEnvTextChange,
+            label = { Text("CHAVE=VALOR (uma por linha)", style = MaterialTheme.typography.labelMedium) },
+            placeholder = {
+                Text(
+                    "MESA_VK_WSI_PRESENT_MODE=immediate\nPAN_MESA_DEBUG=noafbc",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = InjectorColors.TextMuted
+                )
+            },
+            textStyle = MaterialTheme.typography.bodySmall.copy(
+                fontFamily = FontFamily.Monospace,
+                color = InjectorColors.TextPrimary
+            ),
+            minLines = 2,
+            maxLines = 5,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Text(
+            "Aplicadas via setenv() nativo antes de o driver Vulkan carregar.",
+            color = InjectorColors.TextMuted,
+            style = MaterialTheme.typography.labelSmall
+        )
+    }
 }
 
 @Composable
@@ -718,6 +1147,7 @@ private fun AppRuleEditorDialog(
     detectedApi: AppGraphicsApiInfo?,
     drivers: List<VulkanDriverPackage>,
     effectiveRoot: Boolean,
+    hasShizuku: Boolean,
     onDetectApi: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (AppDriverRule) -> Unit
@@ -731,6 +1161,9 @@ private fun AppRuleEditorDialog(
     var driverId by remember { mutableStateOf(initialRule.vulkanDriverId) }
     var forceAngle by remember { mutableStateOf(initialRule.forceVulkanAngle) }
     var userTouchedAngle by remember { mutableStateOf(false) }
+    var envText by remember(initialRule.packageName) {
+        mutableStateOf(MesaEnvPresets.formatText(initialRule.envVars))
+    }
 
     LaunchedEffect(initialRule.packageName) {
         if (detectedApi == null) onDetectApi()
@@ -756,7 +1189,9 @@ private fun AppRuleEditorDialog(
         },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 val accent = detectedApi?.let { apiColor(it.kind) } ?: InjectorColors.Primary
@@ -815,8 +1250,11 @@ private fun AppRuleEditorDialog(
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text("Forçar Vulkan (ANGLE)", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            if (effectiveRoot) "Traduz OpenGL ES para Vulkan automaticamente via Root."
-                            else "Marca este app para ANGLE (use o botão 'ADB ANGLE' no card para ativar sem Root).",
+                            when {
+                                effectiveRoot -> "Traduz OpenGL ES para Vulkan automaticamente via Root."
+                                hasShizuku -> "Aplica ANGLE em 1 toque diretamente pelo Shizuku sem precisar de PC."
+                                else -> "Marca este app para ANGLE (use 'ADB ANGLE' no card ou ative o Shizuku)."
+                            },
                             color = InjectorColors.TextMuted,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -829,6 +1267,11 @@ private fun AppRuleEditorDialog(
                         }
                     )
                 }
+
+                MesaEnvVarsEditor(
+                    envText = envText,
+                    onEnvTextChange = { envText = it }
+                )
             }
         },
         confirmButton = {
@@ -837,13 +1280,156 @@ private fun AppRuleEditorDialog(
                     onSave(
                         initialRule.copy(
                             vulkanDriverId = driverId,
-                            forceVulkanAngle = forceAngle
+                            forceVulkanAngle = forceAngle,
+                            envVars = MesaEnvPresets.parseText(envText)
                         )
                     )
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = InjectorColors.Primary, contentColor = Color.Black)
             ) {
                 Text("Salvar", fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar") }
+        }
+    )
+}
+
+@Composable
+private fun ExternalArchivePatchDialog(
+    preview: ExternalArchivePreview,
+    drivers: List<VulkanDriverPackage>,
+    busy: Boolean,
+    onDismiss: () -> Unit,
+    onConfirmPatch: (driverId: String, envVars: Map<String, String>, addRule: Boolean) -> Unit
+) {
+    val driverOptions = remember(drivers) {
+        drivers.map { it.id to "${it.name} (${it.primaryLibName})" }
+    }
+    var selectedDriverId by remember(preview.stageDir.absolutePath, drivers) {
+        mutableStateOf(drivers.firstOrNull()?.id)
+    }
+    var envText by remember(preview.stageDir.absolutePath) { mutableStateOf("") }
+    var addRule by remember(preview.stageDir.absolutePath) { mutableStateOf(true) }
+
+    val sizeLabel = remember(preview.displaySizeKb) {
+        if (preview.displaySizeKb >= 1024) {
+            String.format(Locale.US, "%.1f MB", preview.displaySizeKb / 1024.0)
+        } else {
+            "${preview.displaySizeKb} KB"
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = InjectorColors.CardElevated,
+        title = {
+            Column {
+                Text("Patch de Arquivo Externo", color = InjectorColors.TextPrimary)
+                Text(preview.fileName, color = InjectorColors.TextMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 460.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(InjectorColors.Surface)
+                        .border(1.dp, InjectorColors.Border, RoundedCornerShape(10.dp))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(preview.appLabel, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                    Text(preview.packageName, color = InjectorColors.TextMuted, style = MaterialTheme.typography.labelSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        StatusPill(if (preview.isBundle) "Bundle (${preview.apkCount} APKs)" else "APK Único", InjectorColors.Primary)
+                        if (preview.versionName.isNotBlank()) StatusPill("v${preview.versionName}", InjectorColors.TextSecondary)
+                        StatusPill(sizeLabel, InjectorColors.Vulkan)
+                    }
+                }
+
+                if (preview.hasObbNotice) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(InjectorColors.Warning.copy(alpha = 0.14f))
+                            .border(1.dp, InjectorColors.Warning.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            "⚠ OBB Detectado no .xapk",
+                            color = InjectorColors.Warning,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Todos os splits APK serão re-assinados, mas arquivos OBB devem ser copiados manualmente para Android/obb/${preview.packageName}/ após instalar.",
+                            color = InjectorColors.TextPrimary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+
+                if (driverOptions.isEmpty()) {
+                    Text(
+                        "Nenhum driver Vulkan .zip importado ainda. Vá à aba Drivers e importe um driver antes de aplicar o patch.",
+                        color = InjectorColors.Danger,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                } else {
+                    SelectorBox(
+                        label = "Driver Vulkan para Embutir (.zip)",
+                        selectedText = driverOptions.firstOrNull { it.first == selectedDriverId }?.second
+                            ?: driverOptions.first().second,
+                        options = driverOptions.map { it.second },
+                        accent = InjectorColors.Vulkan,
+                        onSelected = { label ->
+                            selectedDriverId = driverOptions.firstOrNull { it.second == label }?.first
+                        }
+                    )
+                }
+
+                MesaEnvVarsEditor(
+                    envText = envText,
+                    onEnvTextChange = { envText = it }
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "Adicionar também à lista de Apps",
+                        color = InjectorColors.TextPrimary,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    Switch(checked = addRule, onCheckedChange = { addRule = it })
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val drv = selectedDriverId ?: return@Button
+                    onConfirmPatch(drv, MesaEnvPresets.parseText(envText), addRule)
+                },
+                enabled = !busy && selectedDriverId != null,
+                colors = ButtonDefaults.buttonColors(containerColor = InjectorColors.Vulkan, contentColor = Color.White)
+            ) {
+                Text("Embutir & Gerar APK", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
