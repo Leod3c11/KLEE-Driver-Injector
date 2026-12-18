@@ -733,24 +733,70 @@ fun WrapperLabScreen(
         // Inline Probe Feedback when testing wrapper
         if (probeResult != null && lastWrapperResult != null && probeResult.driverLabel == lastWrapperResult.importedDriver.name) {
             val accent = if (probeResult.success) InjectorColors.Success else InjectorColors.Danger
+            val wrapperTagActive = probeResult.success && (
+                probeResult.driverInfo.contains("[") ||
+                    (stockProfile != null && stockProfile.success && (
+                        probeResult.extensionCount != stockProfile.extensions.size ||
+                            probeResult.apiVersion != stockProfile.apiVersion ||
+                            probeResult.deviceName != stockProfile.deviceName
+                        ))
+                )
             InjectorCard(
                 modifier = Modifier.fillMaxWidth(),
                 accentBorder = accent.copy(alpha = 0.6f),
                 accentGlow = accent
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        if (probeResult.success) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text("Resultado do Teste do Wrapper", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            if (probeResult.success) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text("Resultado do Teste do Wrapper", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                    }
+                    if (probeResult.success) {
+                        StatusPill(
+                            if (wrapperTagActive) "WRAPPER ATIVO ✓" else "CARREGADO",
+                            if (wrapperTagActive) InjectorColors.Success else InjectorColors.Warning,
+                            leadingDot = true
+                        )
+                    }
                 }
                 if (probeResult.success) {
+                    if (stockProfile != null && stockProfile.success) {
+                        val extDelta = probeResult.extensionCount - stockProfile.extensions.size
+                        val deltaSign = if (extDelta >= 0) "+$extDelta" else "$extDelta"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            HeroStatTile(
+                                label = "Extensões",
+                                value = "${stockProfile.extensions.size} → ${probeResult.extensionCount} ($deltaSign)",
+                                accent = if (extDelta > 0) InjectorColors.Success else InjectorColors.Primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            HeroStatTile(
+                                label = "Vulkan API",
+                                value = if (stockProfile.apiVersion != probeResult.apiVersion) {
+                                    "${stockProfile.apiVersion} → ${probeResult.apiVersion}"
+                                } else {
+                                    probeResult.apiVersion
+                                },
+                                accent = InjectorColors.Vulkan,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
                     Text(
                         "GPU: ${probeResult.deviceName}\nVulkan API: ${probeResult.apiVersion} · ${probeResult.extensionCount} extensões\nDriver: ${probeResult.driverName} (${probeResult.driverInfo}) · ${probeResult.elapsedMs}ms",
                         color = InjectorColors.TextPrimary,

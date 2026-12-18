@@ -15,6 +15,7 @@
 #include <sstream>
 #include <string>
 #include <sys/stat.h>
+#include <sys/system_properties.h>
 #include <unistd.h>
 #include <vector>
 #include <vulkan/vulkan.h>
@@ -514,6 +515,13 @@ static std::string findStockVulkanHalPath() {
         }
         closedir(d);
         if (!found.empty()) return found;
+    }
+    char prop[PROP_VALUE_MAX] = {0};
+    if (__system_property_get("ro.hardware.vulkan", prop) > 0 && prop[0] != '\0') {
+        return std::string("hw/vulkan.") + prop + ".so";
+    }
+    if (__system_property_get("ro.board.platform", prop) > 0 && prop[0] != '\0') {
+        return std::string("hw/vulkan.") + prop + ".so";
     }
     return "";
 }

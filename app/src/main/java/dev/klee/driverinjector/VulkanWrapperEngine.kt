@@ -313,7 +313,7 @@ object VulkanWrapperBuilder {
                 put("name", config.wrapperName.ifBlank { "KLEE Vulkan Wrapper" })
                 put("description", descParts.joinToString(" · "))
                 put("author", "KLEE Wrapper Lab")
-                put("driverVersion", "Wrapper v1.5")
+                put("driverVersion", "Wrapper v1.5.1")
                 put("libraryName", WRAPPER_LIB_NAME)
                 put("vendor", config.spoofDeviceName.ifBlank { "KLEE Wrapper" })
                 put("minApi", 28)

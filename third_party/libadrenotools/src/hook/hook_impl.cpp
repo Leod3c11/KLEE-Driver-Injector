@@ -132,6 +132,19 @@ __attribute__((visibility("default"))) void *hook_android_dlopen_ext(const char 
             return fallback();
         }
 
+        // If the custom driver is KLEE Vulkan Wrapper targeting STOCK HAL, open the exact OEM HAL via original extinfo
+        using KleeSetStockHalFn = void (*)(const char *, void *);
+        using KleeNeedsStockHalFn = int (*)();
+        auto setStockHal = reinterpret_cast<KleeSetStockHalFn>(dlsym(handle, "klee_wrapper_set_stock_hal"));
+        if (setStockHal) {
+            auto needsStock = reinterpret_cast<KleeNeedsStockHalFn>(dlsym(handle, "klee_wrapper_needs_stock_hal"));
+            if (!needsStock || needsStock()) {
+                void *stockHandle = android_dlopen_ext(filename, flags, extinfo);
+                LOGI("hook_android_dlopen_ext: passing OEM stock HAL '%s' (handle=%p) to KLEE wrapper", filename, stockHandle);
+                setStockHal(filename, stockHandle);
+            }
+        }
+
         return handle;
     } else {
         LOGI("hook_android_dlopen_ext: loading default driver: %s", filename);

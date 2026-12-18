@@ -256,7 +256,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     fun buildVulkanWrapper(config: WrapperBuildConfig) = runTask {
         val ctx = getApplication<Application>().applicationContext
         try {
-            _progressText.value = "Compilando wrapper ${config.wrapperName}..."
+            _progressText.value = "Empacotando wrapper nativo ${config.wrapperName}..."
             val result = withContext(Dispatchers.IO) {
                 VulkanWrapperBuilder.buildAndImportWrapper(ctx, config, driverStore)
             }

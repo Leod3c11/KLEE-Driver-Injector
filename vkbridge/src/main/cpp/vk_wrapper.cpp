@@ -10,6 +10,7 @@
 #include <set>
 #include <string>
 #include <sys/stat.h>
+#include <sys/system_properties.h>
 #include <unordered_map>
 #include <vector>
 #include <vulkan/vulkan.h>
@@ -26,7 +27,7 @@
 #define HARDWARE_MODULE_TAG 0x48574D54u
 #define HARDWARE_DEVICE_TAG 0x48574454u
 #define HWVULKAN_MODULE_API_VERSION_0_1 0x0001u
-#define HWVULKAN_DEVICE_API_VERSION_0_1 0x0001u
+#define HWVULKAN_DEVICE_API_VERSION_0_1 0x00010000u
 
 struct klee_hw_module_t;
 struct klee_hw_device_t;
@@ -70,7 +71,7 @@ static constexpr size_t kConfigSlotSize = 32768;
 static constexpr size_t kConfigMagicLen = 26; // strlen("__KLEE_WRAPPER_CFG_START__")
 
 extern "C" {
-__attribute__((visibility("default"), aligned(16), used)) extern const char kKleeWrapperEmbeddedConfig[kConfigSlotSize];
+extern const char kKleeWrapperEmbeddedConfig[kConfigSlotSize];
 __attribute__((visibility("default"), aligned(16), used)) const char kKleeWrapperEmbeddedConfig[kConfigSlotSize] =
     "__KLEE_WRAPPER_CFG_START__";
 }
@@ -225,6 +226,8 @@ static std::mutex gMutex;
 static bool gInitialized = false;
 static WrapperConfig gCfg;
 static TargetDriver gTarget;
+static void *gInjectedStockHandle = nullptr;
+static std::string gInjectedStockPath;
 static std::unordered_map<VkInstance, PFN_vkGetInstanceProcAddr> gInstanceNextGipa;
 static std::unordered_map<VkPhysicalDevice, VkInstance> gPhysToInstance;
 static std::unordered_map<VkPhysicalDevice, PhysDevRealCaps> gPhysCaps;
@@ -254,15 +257,67 @@ static std::string readFileToString(const std::string &path) {
     return out;
 }
 
-static bool fileReadable(const std::string &path) {
-    struct stat st{};
-    return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+static std::string readEmbeddedOrSidecarConfigJson() {
+    const char *embeddedStart = kKleeWrapperEmbeddedConfig + kConfigMagicLen;
+    if (embeddedStart[0] == '{') {
+        return std::string(embeddedStart);
+    }
+    std::string selfDir = getSelfDir();
+    if (!selfDir.empty()) {
+        std::string sidecar = readFileToString(selfDir + "/klee_wrapper_config.json");
+        if (!sidecar.empty()) return sidecar;
+    }
+    return "";
+}
+
+static std::string getSysProp(const char *key) {
+    char buf[PROP_VALUE_MAX] = {0};
+    int len = __system_property_get(key, buf);
+    if (len > 0) return std::string(buf, static_cast<size_t>(len));
+    return "";
 }
 
 static std::vector<std::string> discoverStockVulkanHals(const std::string &hint) {
     std::vector<std::string> cands;
-    if (!hint.empty() && hint[0] == '/') cands.push_back(hint);
+    std::set<std::string> seen;
+    auto push = [&](const std::string &s) {
+        if (!s.empty() && seen.insert(s).second) cands.push_back(s);
+    };
 
+    if (!hint.empty()) push(hint);
+
+    // 1. System properties (works even when SELinux blocks opendir("/vendor/lib64/hw")!)
+    std::vector<std::string> props;
+    for (const char *k : {"ro.hardware.vulkan", "ro.board.platform", "ro.hardware"}) {
+        std::string v = getSysProp(k);
+        if (!v.empty()) props.push_back(v);
+    }
+    for (const auto &p : props) {
+        push("hw/vulkan." + p + ".so");
+        push("vulkan." + p + ".so");
+        push("/vendor/lib64/hw/vulkan." + p + ".so");
+        push("/odm/lib64/hw/vulkan." + p + ".so");
+    }
+
+    // 2. Common vendor HAL names resolvable via sphal namespace
+    const char *commonNames[] = {
+        "hw/vulkan.adreno.so",
+        "hw/vulkan.mali.so",
+        "hw/vulkan.qcom.so",
+        "hw/vulkan.samsung.so",
+        "hw/vulkan.sgpu.so",
+        "hw/vulkan.powervr.so",
+        "vulkan.adreno.so",
+        "vulkan.mali.so",
+        "vulkan.qcom.so",
+        "vulkan.samsung.so",
+        "vulkan.sgpu.so",
+        "vulkan.powervr.so",
+        "/vendor/lib64/egl/libGLES_mali.so"
+    };
+    for (const char *cn : commonNames) push(cn);
+
+    // 3. Directory scan fallback (for permissive / rooted / older Android environments)
     const char *dirs[] = {
         "/vendor/lib64/hw",
         "/odm/lib64/hw",
@@ -277,16 +332,15 @@ static std::vector<std::string> discoverStockVulkanHals(const std::string &hint)
             if (name == "." || name == "..") continue;
             std::string full = std::string(base) + "/" + name;
             if (name.rfind("vulkan.", 0) == 0 && name.size() > 3 && name.substr(name.size() - 3) == ".so") {
-                cands.push_back(full);
+                push(full);
             } else {
-                // Check 1-level SoC subdirectories like /vendor/lib64/hw/mt6899/vulkan.mali.so
                 DIR *sub = opendir(full.c_str());
                 if (sub) {
                     struct dirent *se;
                     while ((se = readdir(sub)) != nullptr) {
                         std::string sname(se->d_name);
                         if (sname.rfind("vulkan.", 0) == 0 && sname.size() > 3 && sname.substr(sname.size() - 3) == ".so") {
-                            cands.push_back(full + "/" + sname);
+                            push(full + "/" + sname);
                         }
                     }
                     closedir(sub);
@@ -298,8 +352,15 @@ static std::vector<std::string> discoverStockVulkanHals(const std::string &hint)
     return cands;
 }
 
-static bool tryBindTargetHandle(void *handle, const std::string &path) {
+static bool tryBindTargetHandle(void *handle, const std::string &path, bool closeOnFail) {
     if (!handle) return false;
+
+    // Guard against binding to ourselves (prevents infinite recursion)
+    if (dlsym(handle, "klee_wrapper_set_stock_hal") != nullptr) {
+        WLOGW("Skipping self handle during target discovery: %s", path.c_str());
+        if (closeOnFail) dlclose(handle);
+        return false;
+    }
 
     // 1. Standard Android Vulkan HAL (HMI symbol)
     auto *hmi = reinterpret_cast<klee_hw_module_t *>(dlsym(handle, "HMI"));
@@ -318,6 +379,8 @@ static bool tryBindTargetHandle(void *handle, const std::string &path) {
                 WLOGI("Bound target Vulkan HAL via HMI: %s", path.c_str());
                 return true;
             }
+        } else {
+            WLOGW("HMI->methods->open('vk0') failed for %s: rc=%d", path.c_str(), rc);
         }
     }
 
@@ -338,9 +401,26 @@ static bool tryBindTargetHandle(void *handle, const std::string &path) {
         return true;
     }
 
-    dlclose(handle);
+    if (closeOnFail) dlclose(handle);
     return false;
 }
+
+extern "C" {
+
+KLEE_EXPORT int klee_wrapper_needs_stock_hal() {
+    WrapperConfig cfg = parseConfigJson(readEmbeddedOrSidecarConfigJson());
+    return (cfg.targetMode == "CUSTOM" && !cfg.targetLib.empty()) ? 0 : 1;
+}
+
+KLEE_EXPORT void klee_wrapper_set_stock_hal(const char *origFilename, void *realStockHandle) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    gInjectedStockPath = origFilename ? origFilename : "stock-hal";
+    gInjectedStockHandle = realStockHandle;
+    WLOGI("Received OEM stock HAL from hook_impl: path='%s' handle=%p",
+          gInjectedStockPath.c_str(), realStockHandle);
+}
+
+} // extern "C"
 
 static void ensureWrapperInitialized() {
     std::lock_guard<std::mutex> lock(gMutex);
@@ -350,40 +430,42 @@ static void ensureWrapperInitialized() {
     std::string selfDir = getSelfDir();
 
     // 1. Load config from embedded .rodata slot first, or sidecar klee_wrapper_config.json
-    std::string cfgJson;
-    const char *embeddedStart = kKleeWrapperEmbeddedConfig + kConfigMagicLen;
-    if (embeddedStart[0] == '{') {
-        cfgJson.assign(embeddedStart);
-    }
-    if (cfgJson.empty() && !selfDir.empty()) {
-        std::string sidecar = readFileToString(selfDir + "/klee_wrapper_config.json");
-        if (!sidecar.empty()) cfgJson = sidecar;
-    }
-    gCfg = parseConfigJson(cfgJson);
+    gCfg = parseConfigJson(readEmbeddedOrSidecarConfigJson());
 
     WLOGI("Init wrapper='%s' targetMode=%s targetLib='%s' addExts=%zu feats=%zu apiOverride=0x%x wsi=%d bcn=%d",
           gCfg.wrapperName.c_str(), gCfg.targetMode.c_str(), gCfg.targetLib.c_str(),
           gCfg.addExtensions.size(), gCfg.enableFeatures.size(),
           gCfg.apiVersionOverride, gCfg.wsiPresentMode, gCfg.bcnCompat ? 1 : 0);
 
-    // 2. Load target driver
+    // 2. Load custom companion driver if wrapping a Turnip/PanVK/custom .so
     if (gCfg.targetMode == "CUSTOM" && !gCfg.targetLib.empty()) {
+        // First try relative name so linker resolves inside driverNs (with sibling .so paths)
+        if (gCfg.targetLib[0] != '/') {
+            void *hRel = dlopen(gCfg.targetLib.c_str(), RTLD_NOW | RTLD_LOCAL);
+            if (tryBindTargetHandle(hRel, gCfg.targetLib, true)) return;
+            WLOGW("Relative dlopen('%s') failed (%s), trying full path",
+                  gCfg.targetLib.c_str(), dlerror() ? dlerror() : "unknown");
+        }
         std::string fullPath = (gCfg.targetLib[0] == '/')
             ? gCfg.targetLib
             : (selfDir.empty() ? gCfg.targetLib : (selfDir + "/" + gCfg.targetLib));
-        void *h = dlopen(fullPath.c_str(), RTLD_NOW | RTLD_LOCAL);
-        if (tryBindTargetHandle(h, fullPath)) return;
+        void *hFull = dlopen(fullPath.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (tryBindTargetHandle(hFull, fullPath, true)) return;
         WLOGW("Failed loading custom target '%s' (%s), falling back to stock HAL",
               fullPath.c_str(), dlerror() ? dlerror() : "unknown");
     }
 
-    // 3. Stock HAL discovery
+    // 3. Preferred stock path: exact OEM HAL handle passed by KLEE's hook_impl.cpp
+    if (gInjectedStockHandle) {
+        if (tryBindTargetHandle(gInjectedStockHandle, gInjectedStockPath, false)) return;
+        WLOGW("Injected stock HAL '%s' failed to bind, trying fallback discovery", gInjectedStockPath.c_str());
+    }
+
+    // 4. Fallback stock HAL discovery (for external loaders like Winlator/Eden without KLEE hook_impl)
     auto cands = discoverStockVulkanHals(gCfg.targetLib);
     for (const auto &p : cands) {
-        if (!fileReadable(p)) continue;
         void *h = dlopen(p.c_str(), RTLD_NOW | RTLD_LOCAL);
-        if (tryBindTargetHandle(h, p)) return;
-        WLOGW("dlopen(%s) failed: %s", p.c_str(), dlerror() ? dlerror() : "unknown");
+        if (tryBindTargetHandle(h, p, true)) return;
     }
 
     WLOGE("No target Vulkan HAL/ICD could be loaded!");
@@ -643,10 +725,12 @@ static VKAPI_ATTR void VKAPI_CALL wrapGetPhysicalDeviceProperties2(
         if (node->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES && gCfg.tagDriverInfo) {
             auto *dp = reinterpret_cast<VkPhysicalDeviceDriverProperties *>(node);
             std::string curInfo(dp->driverInfo);
-            if (curInfo.find("KLEE-Wrapper") == std::string::npos) {
-                std::string tagged = curInfo.empty()
-                    ? ("[" + gCfg.wrapperName + "]")
-                    : (curInfo + " [" + gCfg.wrapperName + "]");
+            std::string tag = "[" + gCfg.wrapperName + "]";
+            if (curInfo.find(tag) == std::string::npos) {
+                std::string tagged = curInfo.empty() ? tag : (curInfo + " " + tag);
+                if (tagged.size() >= VK_MAX_DRIVER_INFO_SIZE) {
+                    tagged = tag + " " + curInfo;
+                }
                 std::strncpy(dp->driverInfo, tagged.c_str(), VK_MAX_DRIVER_INFO_SIZE - 1);
                 dp->driverInfo[VK_MAX_DRIVER_INFO_SIZE - 1] = '\0';
             }
