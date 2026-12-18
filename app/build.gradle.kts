@@ -12,8 +12,8 @@ android {
         applicationId = "dev.klee.driverinjector"
         minSdk = 28
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.4.1"
+        versionCode = 10
+        versionName = "1.5.0"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -22,7 +22,7 @@ android {
 
     packaging {
         jniLibs {
-            // Required so AdrenoToolsProbe can access extracted libhook_impl.so / libmain_hook.so / etc.
+            // Required so AdrenoToolsProbe & VulkanWrapperBuilder can access extracted .so templates
             useLegacyPackaging = true
         }
     }
@@ -34,7 +34,6 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures {
         compose = true
-        aidl = true
     }
 }
 
@@ -53,7 +52,5 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.github.topjohnwu.libsu:core:6.0.0")
-    implementation("dev.rikka.shizuku:api:13.1.5")
-    implementation("dev.rikka.shizuku:provider:13.1.5")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

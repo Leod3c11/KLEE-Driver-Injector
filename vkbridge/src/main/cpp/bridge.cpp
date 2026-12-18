@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dirent.h>
 #include <dlfcn.h>
 #include <jni.h>
 #include <sstream>
@@ -465,4 +466,213 @@ Java_dev_klee_driverinjector_AdrenoToolsProbe_nativeProbeDriver(
     std::string result = oss.str();
     __android_log_print(ANDROID_LOG_INFO, TAG, "AdrenoToolsProbe result: %s", result.c_str());
     return env->NewStringUTF(result.c_str());
+}
+
+static std::string jsonEscape(const char *s) {
+    if (!s) return "";
+    std::string out;
+    for (const char *p = s; *p; ++p) {
+        char c = *p;
+        if (c == '"') out += "\\\"";
+        else if (c == '\\') out += "\\\\";
+        else if (c == '\n') out += "\\n";
+        else if (c == '\r') out += "\\r";
+        else if (c == '\t') out += "\\t";
+        else if (static_cast<unsigned char>(c) >= 0x20) out.push_back(c);
+    }
+    return out;
+}
+
+static std::string findStockVulkanHalPath() {
+    const char *dirs[] = {"/vendor/lib64/hw", "/odm/lib64/hw", "/system/vendor/lib64/hw"};
+    for (const char *base : dirs) {
+        DIR *d = opendir(base);
+        if (!d) continue;
+        struct dirent *ent;
+        std::string found;
+        while ((ent = readdir(d)) != nullptr) {
+            std::string name(ent->d_name);
+            if (name == "." || name == "..") continue;
+            std::string full = std::string(base) + "/" + name;
+            if (name.rfind("vulkan.", 0) == 0 && name.size() > 3 && name.substr(name.size() - 3) == ".so") {
+                found = full;
+                break;
+            }
+            DIR *sub = opendir(full.c_str());
+            if (sub) {
+                struct dirent *se;
+                while ((se = readdir(sub)) != nullptr) {
+                    std::string sname(se->d_name);
+                    if (sname.rfind("vulkan.", 0) == 0 && sname.size() > 3 && sname.substr(sname.size() - 3) == ".so") {
+                        found = full + "/" + sname;
+                        break;
+                    }
+                }
+                closedir(sub);
+                if (!found.empty()) break;
+            }
+        }
+        closedir(d);
+        if (!found.empty()) return found;
+    }
+    return "";
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_dev_klee_driverinjector_StockVulkanInspector_nativeInspectStockVulkan(
+    JNIEnv *env,
+    jobject /* thiz */
+) {
+    void *vkLib = dlopen("libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+    if (!vkLib) vkLib = dlopen("/system/lib64/libvulkan.so", RTLD_NOW | RTLD_LOCAL);
+    if (!vkLib) {
+        return env->NewStringUTF("{\"error\":\"Falha ao abrir libvulkan.so nativo\"}");
+    }
+
+    auto pfn_gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(dlsym(vkLib, "vkGetInstanceProcAddr"));
+    if (!pfn_gipa) {
+        return env->NewStringUTF("{\"error\":\"vkGetInstanceProcAddr ausente no libvulkan.so\"}");
+    }
+
+    auto pfn_create = reinterpret_cast<PFN_vkCreateInstance>(pfn_gipa(VK_NULL_HANDLE, "vkCreateInstance"));
+    if (!pfn_create) {
+        return env->NewStringUTF("{\"error\":\"vkCreateInstance ausente\"}");
+    }
+
+    VkApplicationInfo appInfo{};
+    appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
+    appInfo.pApplicationName = "KleeStockInspector";
+    appInfo.apiVersion = VK_API_VERSION_1_3;
+
+    VkInstanceCreateInfo ci{};
+    ci.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    ci.pApplicationInfo = &appInfo;
+
+    VkInstance instance = VK_NULL_HANDLE;
+    VkResult res = pfn_create(&ci, nullptr, &instance);
+    if (res != VK_SUCCESS || instance == VK_NULL_HANDLE) {
+        appInfo.apiVersion = VK_API_VERSION_1_1;
+        res = pfn_create(&ci, nullptr, &instance);
+    }
+    if (res != VK_SUCCESS || instance == VK_NULL_HANDLE) {
+        appInfo.apiVersion = VK_API_VERSION_1_0;
+        res = pfn_create(&ci, nullptr, &instance);
+    }
+    if (res != VK_SUCCESS || instance == VK_NULL_HANDLE) {
+        std::ostringstream err;
+        err << "{\"error\":\"vkCreateInstance falhou (VkResult=" << static_cast<int>(res) << ")\"}";
+        return env->NewStringUTF(err.str().c_str());
+    }
+
+    auto pfn_enumDevs = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(pfn_gipa(instance, "vkEnumeratePhysicalDevices"));
+    auto pfn_getProps = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(pfn_gipa(instance, "vkGetPhysicalDeviceProperties"));
+    auto pfn_getProps2 = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(pfn_gipa(instance, "vkGetPhysicalDeviceProperties2"));
+    auto pfn_getFeats = reinterpret_cast<PFN_vkGetPhysicalDeviceFeatures>(pfn_gipa(instance, "vkGetPhysicalDeviceFeatures"));
+    auto pfn_enumExt = reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(pfn_gipa(instance, "vkEnumerateDeviceExtensionProperties"));
+    auto pfn_destroy = reinterpret_cast<PFN_vkDestroyInstance>(pfn_gipa(instance, "vkDestroyInstance"));
+
+    uint32_t devCount = 0;
+    if (!pfn_enumDevs || pfn_enumDevs(instance, &devCount, nullptr) != VK_SUCCESS || devCount == 0) {
+        if (pfn_destroy) pfn_destroy(instance, nullptr);
+        return env->NewStringUTF("{\"error\":\"Nenhuma GPU Vulkan nativa encontrada\"}");
+    }
+
+    std::vector<VkPhysicalDevice> devs(devCount);
+    pfn_enumDevs(instance, &devCount, devs.data());
+    VkPhysicalDevice gpu = devs[0];
+
+    VkPhysicalDeviceProperties props{};
+    if (pfn_getProps) pfn_getProps(gpu, &props);
+
+    std::string drvName;
+    std::string drvInfo;
+    if (pfn_getProps2 && props.apiVersion >= VK_API_VERSION_1_1) {
+        VkPhysicalDeviceDriverProperties dp{};
+        dp.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+        VkPhysicalDeviceProperties2 p2{};
+        p2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+        p2.pNext = &dp;
+        pfn_getProps2(gpu, &p2);
+        drvName = dp.driverName;
+        drvInfo = dp.driverInfo;
+    }
+
+    VkPhysicalDeviceFeatures feats{};
+    if (pfn_getFeats) pfn_getFeats(gpu, &feats);
+
+    std::vector<VkExtensionProperties> exts;
+    if (pfn_enumExt) {
+        uint32_t extCount = 0;
+        if (pfn_enumExt(gpu, nullptr, &extCount, nullptr) == VK_SUCCESS && extCount > 0) {
+            exts.resize(extCount);
+            if (pfn_enumExt(gpu, nullptr, &extCount, exts.data()) == VK_SUCCESS) {
+                exts.resize(extCount);
+            } else {
+                exts.clear();
+            }
+        }
+    }
+
+    if (pfn_destroy) pfn_destroy(instance, nullptr);
+
+    std::string halPath = findStockVulkanHalPath();
+    uint32_t apiMaj = VK_API_VERSION_MAJOR(props.apiVersion);
+    uint32_t apiMin = VK_API_VERSION_MINOR(props.apiVersion);
+    uint32_t apiPat = VK_API_VERSION_PATCH(props.apiVersion);
+
+    std::ostringstream oss;
+    oss << "{";
+    oss << "\"deviceName\":\"" << jsonEscape(props.deviceName) << "\",";
+    oss << "\"vendorId\":" << props.vendorID << ",";
+    oss << "\"deviceId\":" << props.deviceID << ",";
+    oss << "\"apiVersion\":\"" << apiMaj << "." << apiMin << "." << apiPat << "\",";
+    oss << "\"apiVersionRaw\":" << props.apiVersion << ",";
+    oss << "\"driverVersion\":" << props.driverVersion << ",";
+    oss << "\"driverName\":\"" << jsonEscape(drvName.c_str()) << "\",";
+    oss << "\"driverInfo\":\"" << jsonEscape(drvInfo.c_str()) << "\",";
+    oss << "\"stockHalPath\":\"" << jsonEscape(halPath.c_str()) << "\",";
+
+    oss << "\"limits\":{";
+    oss << "\"maxImageDimension2D\":" << props.limits.maxImageDimension2D << ",";
+    oss << "\"maxPushConstantsSize\":" << props.limits.maxPushConstantsSize << ",";
+    oss << "\"maxBoundDescriptorSets\":" << props.limits.maxBoundDescriptorSets << ",";
+    oss << "\"maxSamplerAnisotropy\":" << props.limits.maxSamplerAnisotropy << ",";
+    oss << "\"maxComputeWorkGroupInvocations\":" << props.limits.maxComputeWorkGroupInvocations;
+    oss << "},";
+
+    auto bf = [](VkBool32 v) { return v ? "true" : "false"; };
+    oss << "\"features\":{";
+    oss << "\"textureCompressionBC\":" << bf(feats.textureCompressionBC) << ",";
+    oss << "\"textureCompressionASTC_LDR\":" << bf(feats.textureCompressionASTC_LDR) << ",";
+    oss << "\"textureCompressionETC2\":" << bf(feats.textureCompressionETC2) << ",";
+    oss << "\"geometryShader\":" << bf(feats.geometryShader) << ",";
+    oss << "\"tessellationShader\":" << bf(feats.tessellationShader) << ",";
+    oss << "\"logicOp\":" << bf(feats.logicOp) << ",";
+    oss << "\"depthClamp\":" << bf(feats.depthClamp) << ",";
+    oss << "\"depthBiasClamp\":" << bf(feats.depthBiasClamp) << ",";
+    oss << "\"fillModeNonSolid\":" << bf(feats.fillModeNonSolid) << ",";
+    oss << "\"wideLines\":" << bf(feats.wideLines) << ",";
+    oss << "\"multiDrawIndirect\":" << bf(feats.multiDrawIndirect) << ",";
+    oss << "\"drawIndirectFirstInstance\":" << bf(feats.drawIndirectFirstInstance) << ",";
+    oss << "\"shaderClipDistance\":" << bf(feats.shaderClipDistance) << ",";
+    oss << "\"shaderCullDistance\":" << bf(feats.shaderCullDistance) << ",";
+    oss << "\"shaderInt64\":" << bf(feats.shaderInt64) << ",";
+    oss << "\"shaderFloat64\":" << bf(feats.shaderFloat64) << ",";
+    oss << "\"shaderInt16\":" << bf(feats.shaderInt16) << ",";
+    oss << "\"dualSrcBlend\":" << bf(feats.dualSrcBlend) << ",";
+    oss << "\"independentBlend\":" << bf(feats.independentBlend) << ",";
+    oss << "\"vertexPipelineStoresAndAtomics\":" << bf(feats.vertexPipelineStoresAndAtomics) << ",";
+    oss << "\"fragmentStoresAndAtomics\":" << bf(feats.fragmentStoresAndAtomics) << ",";
+    oss << "\"robustBufferAccess\":" << bf(feats.robustBufferAccess) << ",";
+    oss << "\"samplerAnisotropy\":" << bf(feats.samplerAnisotropy);
+    oss << "},";
+
+    oss << "\"extensions\":[";
+    for (size_t i = 0; i < exts.size(); ++i) {
+        if (i > 0) oss << ",";
+        oss << "\"" << jsonEscape(exts[i].extensionName) << "\"";
+    }
+    oss << "]}";
+
+    return env->NewStringUTF(oss.str().c_str());
 }

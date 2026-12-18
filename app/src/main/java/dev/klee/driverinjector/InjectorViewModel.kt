@@ -8,6 +8,8 @@ import android.content.pm.ApplicationInfo
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dev.klee.driverinjector.patcher.ApkPatcherEngine
+import dev.klee.driverinjector.patcher.OriginalSignatureInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -29,7 +31,6 @@ data class UiFeedback(
 class InjectorViewModel(application: Application) : AndroidViewModel(application) {
 
     private val shell = RootShell()
-    private val shizuku = ShizukuBridge(application.applicationContext)
     private val driverStore = VulkanDriverStore(application.applicationContext)
     private val settingsStore = InjectorSettingsStore(application.applicationContext)
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
@@ -57,7 +58,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     private val _installedRulePackages = MutableStateFlow<Set<String>>(emptySet())
     val installedRulePackages = _installedRulePackages.asStateFlow()
 
-    private val _installedEmbeddedStatus = MutableStateFlow<Map<String, dev.klee.driverinjector.patcher.ApkPatcherEngine.InstalledEmbeddedStatus>>(emptyMap())
+    private val _installedEmbeddedStatus = MutableStateFlow<Map<String, ApkPatcherEngine.InstalledEmbeddedStatus>>(emptyMap())
     val installedEmbeddedStatus = _installedEmbeddedStatus.asStateFlow()
 
     private val _rootBackupPackages = MutableStateFlow<Set<String>>(emptySet())
@@ -78,6 +79,12 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     private val _probeResult = MutableStateFlow<AdrenoToolsProbeResult?>(null)
     val probeResult = _probeResult.asStateFlow()
 
+    private val _stockVulkanProfile = MutableStateFlow<StockVulkanProfile?>(null)
+    val stockVulkanProfile = _stockVulkanProfile.asStateFlow()
+
+    private val _lastWrapperResult = MutableStateFlow<WrapperBuildResult?>(null)
+    val lastWrapperResult = _lastWrapperResult.asStateFlow()
+
     private val _verification = MutableStateFlow<VulkanVerificationResult?>(null)
     val verification = _verification.asStateFlow()
 
@@ -96,27 +103,15 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     val installEvents = InstallResultReceiver.events
 
     init {
-        shizuku.registerListeners()
-        viewModelScope.launch {
-            shizuku.status.collect { shz ->
-                val cur = _systemStatus.value
-                if (cur.shizukuAlive != shz.binderAlive || cur.shizukuGranted != shz.permissionGranted) {
-                    refreshSystemStatusQuiet()
-                }
-            }
-        }
         refreshAll()
     }
 
     override fun onCleared() {
         super.onCleared()
         _externalPreview.value?.stageDir?.deleteRecursively()
-        shizuku.unregisterListeners()
     }
 
     fun isEffectiveRootMode(): Boolean = _systemStatus.value.hasRoot && !_forceNoRootMode.value
-
-    fun isEffectiveShizukuMode(): Boolean = !isEffectiveRootMode() && _systemStatus.value.hasShizuku
 
     fun setForceNoRootMode(forceNoRoot: Boolean) {
         settingsStore.saveForceNoRootMode(forceNoRoot)
@@ -124,7 +119,6 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         showInfo(
             if (forceNoRoot) "Modo Sem Root ativado (gera APK com driver embutido para instalar ou compartilhar)."
             else if (_systemStatus.value.hasRoot) "Modo Root automático ativado (1-toque & troca instantânea)."
-            else if (_systemStatus.value.hasShizuku) "Modo Shizuku ativo (ANGLE 1-toque, install silencioso e logcat)."
             else "Dispositivo sem Root detectado — usando Modo Sem Root."
         )
     }
@@ -145,60 +139,43 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         refreshPatchedStates()
     }
 
-    fun requestShizukuPermission() {
-        val ok = shizuku.requestPermission()
-        if (!ok) {
-            _feedback.value = UiFeedback(
-                text = "Shizuku não está rodando. Abra o app Shizuku, inicie o serviço via Depuração sem fio e volte aqui.",
-                isError = true
-            )
-        } else {
-            showInfo("Solicitando permissão ao Shizuku...")
-        }
-    }
-
     fun recheckRoot() = runTask {
         val ctx = getApplication<Application>().applicationContext
-        val status = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell, shizuku) }
+        val status = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell) }
         _systemStatus.value = status
         refreshPatchedStatesInternal(ctx)
-        val msg = when {
-            status.hasRoot -> "Root detectado! ${status.rootDetail}"
-            status.hasShizuku -> "Shizuku conectado (uid=${status.shizukuUid})! ANGLE 1-toque, install silencioso e logcat ativos."
-            status.shizukuAlive -> "Shizuku detectado — toque em 'Autorizar Shizuku' para ativar recursos avançados sem Root."
-            else -> "Root/Shizuku não detectados. Conceda Root no KernelSU/Magisk ou inicie o Shizuku."
+        val msg = if (status.hasRoot) {
+            "Root detectado! ${status.rootDetail}"
+        } else {
+            "Root não detectado. Conceda Root no KernelSU/Magisk ou continue no Modo Sem Root."
         }
-        recordLog("Revalidar Root/Shizuku", msg, !status.hasRoot && !status.hasShizuku)
-        _feedback.value = UiFeedback(text = msg, isError = !status.hasRoot && !status.hasShizuku)
-    }
-
-    private fun refreshSystemStatusQuiet() = runQuietTask {
-        val status = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell, shizuku) }
-        _systemStatus.value = status
+        recordLog("Revalidar Root", msg, !status.hasRoot)
+        _feedback.value = UiFeedback(text = msg, isError = !status.hasRoot)
     }
 
     fun refreshOnResume() = runQuietTask {
         val ctx = getApplication<Application>().applicationContext
         val prev = _systemStatus.value
-        val status = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell, shizuku) }
+        val status = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell) }
         _systemStatus.value = status
         if (!prev.hasRoot && status.hasRoot) {
             recordLog("Detectar Root", "Root concedido: ${status.rootDetail}", false)
             showInfo("Root detectado! Modo 1-toque ativado.")
-        } else if (!prev.hasShizuku && status.hasShizuku && !status.hasRoot) {
-            recordLog("Detectar Shizuku", status.rootDetail, false)
-            showInfo("Shizuku autorizado! ANGLE 1-toque e instalação silenciosa ativados.")
         }
         refreshPatchedStatesInternal(ctx)
     }
 
     fun refreshAll() = runQuietTask {
         val ctx = getApplication<Application>().applicationContext
-        val status = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell, shizuku) }
+        val status = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell) }
         _systemStatus.value = status
         _drivers.value = driverStore.loadDrivers()
         refreshPatchedStatesInternal(ctx)
         detectGraphicsApisForRulesInternal(ctx)
+        if (_stockVulkanProfile.value == null) {
+            val stock = withContext(Dispatchers.IO) { StockVulkanInspector.inspect() }
+            _stockVulkanProfile.value = stock
+        }
     }
 
     fun refreshPatchedStates() = runQuietTask {
@@ -259,6 +236,40 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         _appGraphicsApis.value = AppGraphicsApiDetector.snapshotAll()
     }
 
+    // ---------- Wrapper Lab: Native Stock Inspector & Wrapper Builder ----------
+
+    fun inspectStockVulkan() = runTask {
+        val profile = withContext(Dispatchers.IO) { StockVulkanInspector.inspect() }
+        _stockVulkanProfile.value = profile
+        if (profile.success) {
+            val missingRec = WrapperCatalog.recommendedExtensionsFor(profile).size
+            val msg = "Driver nativo analisado: ${profile.deviceName} · Vulkan ${profile.apiVersion} · ${profile.extensions.size} extensões ($missingRec sugestões prontas)."
+            recordLog("Inspecionar Driver Nativo", msg, false)
+            showInfo(msg)
+        } else {
+            val msg = "Falha ao inspecionar driver nativo: ${profile.error}"
+            recordLog("Inspecionar Driver Nativo", msg, true)
+            _feedback.value = UiFeedback(text = msg, isError = true)
+        }
+    }
+
+    fun buildVulkanWrapper(config: WrapperBuildConfig) = runTask {
+        val ctx = getApplication<Application>().applicationContext
+        try {
+            _progressText.value = "Compilando wrapper ${config.wrapperName}..."
+            val result = withContext(Dispatchers.IO) {
+                VulkanWrapperBuilder.buildAndImportWrapper(ctx, config, driverStore)
+            }
+            _drivers.value = driverStore.loadDrivers()
+            _lastWrapperResult.value = result
+            val msg = "Wrapper '${result.importedDriver.name}' gerado (+${result.totalExtensionsAdded} exts, +${result.totalFeaturesAdded} feats) e importado! Cópia em ${result.downloadsHint}"
+            recordLog("Gerar Wrapper (${result.importedDriver.name})", msg, false)
+            _feedback.value = UiFeedback(text = msg, isError = false)
+        } finally {
+            _progressText.value = null
+        }
+    }
+
     // ---------- Drivers (.zip) — Works 100% WITHOUT Root! ----------
 
     fun importDriverZip(uri: Uri) = runTask {
@@ -302,13 +313,12 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         settingsStore.saveRules(updated)
         _rules.value = updated
 
-        val angleNote = if (isEffectiveRootMode() || _systemStatus.value.hasShizuku) {
-            withContext(Dispatchers.IO) { DriverInjectorEngine.applyAnglePrivileged(rule.packageName, rule.forceVulkanAngle, shell, shizuku) }
+        val angleNote = if (isEffectiveRootMode()) {
+            withContext(Dispatchers.IO) { DriverInjectorEngine.applyAnglePrivileged(rule.packageName, rule.forceVulkanAngle, shell) }
         } else {
-            if (rule.forceVulkanAngle) "ANGLE: use 'ADB ANGLE' ou Shizuku" else "ANGLE OFF"
+            if (rule.forceVulkanAngle) "ANGLE: use 'ADB ANGLE'" else "ANGLE OFF"
         }
 
-        // If already patched in Root Mode, immediately re-stage updated driver & env vars (<200ms)
         if (isEffectiveRootMode() && _patchedPackages.value.contains(rule.packageName)) {
             val driver = if (rule.vulkanDriverId == "SYSTEM") null
             else _drivers.value.firstOrNull { it.id == rule.vulkanDriverId }
@@ -324,9 +334,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         if (isEffectiveRootMode()) {
             showInfo("Regra salva para ${rule.appLabel}!")
         } else {
-            val angleTip = if (rule.forceVulkanAngle && !_systemStatus.value.hasShizuku) {
-                " (ANGLE sem Root/Shizuku requer tocar em 'ADB ANGLE'.)"
-            } else ""
+            val angleTip = if (rule.forceVulkanAngle) " (ANGLE sem Root requer tocar em 'ADB ANGLE'.)" else ""
             showInfo("Regra salva! No Modo Sem Root, toque em 'Gerar APK' e depois em 'Instalar' para aplicar no app.$angleTip")
         }
     }
@@ -336,8 +344,8 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         val updated = _rules.value.filterNot { it.packageName == packageName }
         settingsStore.saveRules(updated)
         _rules.value = updated
-        if (removed?.forceVulkanAngle == true && (shell.rootCheck() || shizuku.isReady())) {
-            withContext(Dispatchers.IO) { DriverInjectorEngine.applyAnglePrivileged(packageName, false, shell, shizuku) }
+        if (removed?.forceVulkanAngle == true && shell.rootCheck()) {
+            withContext(Dispatchers.IO) { DriverInjectorEngine.applyAnglePrivileged(packageName, false, shell) }
         }
         showInfo("App removido${removed?.let { ": ${it.appLabel}" } ?: ""}.")
     }
@@ -399,7 +407,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
 
         if (isEffectiveRootMode()) {
             val angleRes = withContext(Dispatchers.IO) {
-                DriverInjectorEngine.applyAnglePrivileged(rule.packageName, rule.forceVulkanAngle, shell, shizuku)
+                DriverInjectorEngine.applyAnglePrivileged(rule.packageName, rule.forceVulkanAngle, shell)
             }
             if (_patchedPackages.value.contains(rule.packageName)) {
                 val stageRes = withContext(Dispatchers.IO) {
@@ -408,25 +416,15 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
                 recordLog("Configurar Driver (${rule.appLabel})", stageRes, !stageRes.startsWith("OK"))
                 if (!stageRes.startsWith("OK")) error(stageRes)
             }
-            val launchRes = withContext(Dispatchers.IO) { DriverInjectorEngine.launchAppClean(ctx, rule.packageName, shell, shizuku) }
+            val launchRes = withContext(Dispatchers.IO) { DriverInjectorEngine.launchAppClean(ctx, rule.packageName, shell) }
             val isErr = !launchRes.startsWith("OK")
             val envTag = if (rule.envVars.isNotEmpty()) " + ${rule.envVars.size} env" else ""
             val msg = "${rule.appLabel} aberto (${driver?.name ?: "Padrão do Sistema"}$envTag${if (rule.forceVulkanAngle) " + ANGLE" else ""})"
             recordLog("Lançar ${rule.appLabel}", "$msg | $angleRes | $launchRes", isErr)
             _feedback.value = UiFeedback(text = if (isErr) launchRes else msg, isError = isErr)
             if (!isErr) startPostLaunchVerification(rule, driver)
-        } else if (_systemStatus.value.hasShizuku) {
-            val angleRes = withContext(Dispatchers.IO) {
-                DriverInjectorEngine.applyAnglePrivileged(rule.packageName, rule.forceVulkanAngle, shell, shizuku)
-            }
-            val launchRes = withContext(Dispatchers.IO) { DriverInjectorEngine.launchAppClean(ctx, rule.packageName, shell, shizuku) }
-            val isErr = !launchRes.startsWith("OK")
-            val msg = "${rule.appLabel} aberto via Shizuku (${driver?.name ?: "Padrão do Sistema"}${if (rule.forceVulkanAngle) " + ANGLE" else ""})"
-            recordLog("Lançar ${rule.appLabel}", "$msg | $angleRes | $launchRes", isErr)
-            _feedback.value = UiFeedback(text = if (isErr) launchRes else msg, isError = isErr)
-            if (!isErr) startPostLaunchVerification(rule, driver)
         } else {
-            val launchRes = withContext(Dispatchers.IO) { DriverInjectorEngine.launchAppClean(ctx, rule.packageName, shell, shizuku) }
+            val launchRes = withContext(Dispatchers.IO) { DriverInjectorEngine.launchAppClean(ctx, rule.packageName, shell) }
             val isErr = !launchRes.startsWith("OK")
             recordLog("Abrir ${rule.appLabel}", launchRes, isErr)
             _feedback.value = UiFeedback(text = launchRes, isError = isErr)
@@ -449,7 +447,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
             for ((idx, ms) in delays.withIndex()) {
                 delay(ms)
                 val res = withContext(Dispatchers.IO) {
-                    DriverInjectorEngine.verifyAppDriver(rule.packageName, rule.appLabel, driver, shell, shizuku)
+                    DriverInjectorEngine.verifyAppDriver(rule.packageName, rule.appLabel, driver, shell)
                 }
                 last = res
                 if (res.status == VulkanLoadStatus.LOADED_CUSTOM ||
@@ -472,7 +470,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         val driver = if (rule.vulkanDriverId == "SYSTEM") null
         else _drivers.value.firstOrNull { it.id == rule.vulkanDriverId }
         val res = withContext(Dispatchers.IO) {
-            DriverInjectorEngine.verifyAppDriver(rule.packageName, rule.appLabel, driver, shell, shizuku)
+            DriverInjectorEngine.verifyAppDriver(rule.packageName, rule.appLabel, driver, shell)
         }
         _verification.value = res
         updateRuntimeGraphicsApi(res)
@@ -486,7 +484,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         val mapsLower = res.matchedMaps.map { it.lowercase(Locale.US) }
         val hasVulkanIcd = mapsLower.any {
             it.contains("panfrost") || it.contains("panvk") || it.contains("turnip") ||
-                it.contains("klee_adrenotools/driver") || it.contains("vulkan.")
+                it.contains("klee_adrenotools/driver") || it.contains("klee_vk_wrapper") || it.contains("vulkan.")
         }
         val hasStockGles = mapsLower.any {
             it.contains("libgles_mali") || it.contains("libglesv2") || it.contains("libegl")
@@ -502,7 +500,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    // ---------- No-Root / Shizuku Mode: Build Embedded APK + Install ----------
+    // ---------- No-Root Mode: Build Embedded APK + Install ----------
 
     fun buildNoRootApk(rule: AppDriverRule) = runTask {
         val ctx = getApplication<Application>().applicationContext
@@ -527,12 +525,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
             _noRootBundles.value = _noRootBundles.value + (rule.packageName to bundle)
             val envHint = if (bundle.envCount > 0) " + ${bundle.envCount} env" else ""
             val sigHint = if (rule.preserveOriginalSignature && bundle.originalSignature != null) " + Assinatura Original" else ""
-            val installHint = if (_systemStatus.value.hasShizuku) {
-                "Toque em 'Instalar (Shizuku · 1 Toque)' para instalar automaticamente!"
-            } else {
-                "Desinstale o original se necessário e toque em '2. Instalar'."
-            }
-            val msg = "APK gerado (${bundle.apkFiles.size} arquivo(s)$envHint$sigHint) em ${bundle.downloadsHint}! $installHint"
+            val msg = "APK gerado (${bundle.apkFiles.size} arquivo(s)$envHint$sigHint) em ${bundle.downloadsHint}! Desinstale o original se necessário e toque em '2. Instalar'."
             recordLog("Gerar APK (${rule.appLabel})", msg, false)
             _feedback.value = UiFeedback(text = msg, isError = false)
         } finally {
@@ -544,7 +537,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         val ctx = getApplication<Application>().applicationContext
         val bundle = _noRootBundles.value[packageName]
             ?: error("Gere o APK primeiro tocando em 'Gerar APK com Driver'.")
-        installBundleInternal(ctx, bundle, preferPrivileged = _systemStatus.value.hasShizuku || isEffectiveRootMode())
+        installBundleInternal(ctx, bundle, preferPrivileged = isEffectiveRootMode())
     }
 
     // ---------- External .apk / .apks / .xapk Archive Patcher ----------
@@ -637,7 +630,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
 
     private fun persistExtractedSignature(
         packageName: String,
-        sig: dev.klee.driverinjector.patcher.OriginalSignatureInfo
+        sig: OriginalSignatureInfo
     ) {
         val current = _rules.value.firstOrNull { it.packageName == packageName } ?: return
         val firstCert = sig.certsBase64.firstOrNull().orEmpty()
@@ -656,7 +649,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     fun installExternalBundle() = runTask {
         val ctx = getApplication<Application>().applicationContext
         val bundle = _externalBundle.value ?: error("Nenhum APK externo gerado.")
-        installBundleInternal(ctx, bundle, preferPrivileged = _systemStatus.value.hasRoot || _systemStatus.value.hasShizuku)
+        installBundleInternal(ctx, bundle, preferPrivileged = isEffectiveRootMode())
     }
 
     fun dismissExternalBundle() {
@@ -668,7 +661,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         bundle: NoRootPatchedBundle,
         preferPrivileged: Boolean
     ) {
-        if (preferPrivileged && (shell.rootCheck() || shizuku.isReady())) {
+        if (preferPrivileged && shell.rootCheck()) {
             try {
                 _progressText.value = "Instalando ${bundle.appLabel} (${bundle.apkFiles.size} APK(s))..."
                 val needsUninstall = _installedRulePackages.value.contains(bundle.packageName) &&
@@ -678,8 +671,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
                         packageName = bundle.packageName,
                         apkFiles = bundle.apkFiles,
                         uninstallFirst = needsUninstall || bundle.fromExternalFile,
-                        shell = shell,
-                        shizuku = shizuku
+                        shell = shell
                     )
                 }
                 val isErr = !res.startsWith("OK")
@@ -723,21 +715,12 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun applyAngleNow(rule: AppDriverRule) = runTask {
-        val res = withContext(Dispatchers.IO) {
-            DriverInjectorEngine.applyAnglePrivileged(rule.packageName, rule.forceVulkanAngle, shell, shizuku)
-        }
-        val isErr = !res.startsWith("OK")
-        recordLog("ANGLE (${rule.appLabel})", res, isErr)
-        _feedback.value = UiFeedback(text = res, isError = isErr)
-    }
-
     fun copyAdbAngleCommand(packageName: String, enable: Boolean) {
         val ctx = getApplication<Application>().applicationContext
         val cmd = DriverInjectorEngine.buildAdbAngleCommand(packageName, enable)
         val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("ADB ANGLE", cmd))
-        showInfo("Comando ADB copiado! Cole no PC/Shizuku para ${if (enable) "ativar" else "desativar"} ANGLE.")
+        showInfo("Comando ADB copiado! Execute no PC para ${if (enable) "ativar" else "desativar"} ANGLE.")
     }
 
     // ---------- Export Diagnostic Log ----------

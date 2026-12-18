@@ -58,9 +58,6 @@ data class ExternalArchivePreview(
 
 data class DeviceSystemStatus(
     val hasRoot: Boolean = false,
-    val shizukuAlive: Boolean = false,
-    val shizukuGranted: Boolean = false,
-    val shizukuUid: Int = -1,
     val rootDetail: String = "Não detectado (Modo Sem Root ativo)",
     val deviceModel: String = "${Build.MANUFACTURER} ${Build.MODEL}",
     val androidVersion: String = "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
@@ -69,9 +66,7 @@ data class DeviceSystemStatus(
     val roHardwareEgl: String = "",
     val angleAvailable: Boolean = true,
     val angleAppsSummary: String = ""
-) {
-    val hasShizuku: Boolean get() = shizukuAlive && shizukuGranted
-}
+)
 
 object DriverInjectorEngine {
 
@@ -81,54 +76,12 @@ object DriverInjectorEngine {
 
     // ---------- System Inspection ----------
 
-    fun inspectSystem(shell: RootShell, shizuku: ShizukuBridge? = null): DeviceSystemStatus {
+    fun inspectSystem(shell: RootShell): DeviceSystemStatus {
         val hasRoot = shell.rootCheck(forceRefresh = true)
-        val shz = shizuku?.refreshStatus() ?: ShizukuStatus()
-
         if (!hasRoot) {
-            if (shz.isReady) {
-                val r = shizuku!!.runCommand(
-                    "printf 'VK|%s\\nEGL|%s\\nAPKG|%s\\nAVAL|%s\\n' " +
-                        "\"\$(getprop ro.hardware.vulkan 2>/dev/null)\" " +
-                        "\"\$(getprop ro.hardware.egl 2>/dev/null)\" " +
-                        "\"\$(settings get global angle_gl_driver_selection_pkgs 2>/dev/null)\" " +
-                        "\"\$(settings get global angle_gl_driver_selection_values 2>/dev/null)\""
-                )
-                var vkProp = ""
-                var eglProp = ""
-                var aPkgs = ""
-                var aVals = ""
-                r.stdout.forEach { line ->
-                    when {
-                        line.startsWith("VK|") -> vkProp = line.removePrefix("VK|").trim()
-                        line.startsWith("EGL|") -> eglProp = line.removePrefix("EGL|").trim()
-                        line.startsWith("APKG|") -> aPkgs = line.removePrefix("APKG|").trim()
-                        line.startsWith("AVAL|") -> aVals = line.removePrefix("AVAL|").trim()
-                    }
-                }
-                val angleSummary = if (aPkgs.isBlank() || aPkgs == "null") "(nenhum)" else "$aPkgs -> $aVals"
-                return DeviceSystemStatus(
-                    hasRoot = false,
-                    shizukuAlive = shz.binderAlive,
-                    shizukuGranted = shz.permissionGranted,
-                    shizukuUid = shz.shellUid,
-                    rootDetail = "Shizuku Ativo (uid=${shz.shellUid}) · ANGLE 1-toque, install silencioso e logcat",
-                    roHardwareVulkan = vkProp,
-                    roHardwareEgl = eglProp,
-                    angleAvailable = true,
-                    angleAppsSummary = angleSummary
-                )
-            }
             return DeviceSystemStatus(
                 hasRoot = false,
-                shizukuAlive = shz.binderAlive,
-                shizukuGranted = shz.permissionGranted,
-                shizukuUid = shz.shellUid,
-                rootDetail = if (shz.binderAlive) {
-                    "Shizuku detectado (aguardando autorização) · Modo Sem Root"
-                } else {
-                    "Sem Root · Modo Sem Root (APK Embutido + PackageInstaller)"
-                }
+                rootDetail = "Sem Root · Modo Sem Root (APK Embutido + PackageInstaller)"
             )
         }
 
@@ -163,9 +116,6 @@ object DriverInjectorEngine {
         val angleSummary = if (aPkgs.isBlank() || aPkgs == "null") "(nenhum)" else "$aPkgs -> $aVals"
         return DeviceSystemStatus(
             hasRoot = true,
-            shizukuAlive = shz.binderAlive,
-            shizukuGranted = shz.permissionGranted,
-            shizukuUid = shz.shellUid,
             rootDetail = "Root Ativo ($suVer) · 1-toque & troca instantânea",
             roHardwareVulkan = vkProp,
             roHardwareEgl = eglProp,
@@ -839,24 +789,17 @@ object DriverInjectorEngine {
         return files.first().parentFile?.absolutePath ?: ""
     }
 
-    // ---------- Root & Shizuku ANGLE, Silent Install, Launch & Verifier ----------
+    // ---------- Root ANGLE, Silent Install, Launch & Verifier ----------
 
     fun applyAnglePrivileged(
         packageName: String,
         enable: Boolean,
-        shell: RootShell,
-        shizuku: ShizukuBridge? = null
+        shell: RootShell
     ): String {
         require(packageName.matches(PKG_REGEX))
-        val runner: ((String) -> ShellOutput)? = when {
-            shell.rootCheck() -> shell::runRoot
-            shizuku?.isReady() == true -> shizuku::runCommand
-            else -> null
-        }
-        if (runner == null) return "Sem Root/Shizuku (use ADB ou Opções do Desenvolvedor para ANGLE)"
-        val modeTag = if (shell.rootCheck()) "Root" else "Shizuku"
+        if (!shell.rootCheck()) return "Sem Root (use ADB ou Opções do Desenvolvedor para ANGLE)"
 
-        val cur = runner(
+        val cur = shell.runRoot(
             "printf '%s\\n%s\\n' \"\$(settings get global angle_gl_driver_selection_pkgs 2>/dev/null)\" \"\$(settings get global angle_gl_driver_selection_values 2>/dev/null)\""
         ).stdout
         val pkgsRaw = cur.getOrNull(0)?.trim().orEmpty().takeIf { it != "null" }.orEmpty()
@@ -885,11 +828,11 @@ object DriverInjectorEngine {
             val newVals = valsList.take(pkgsList.size).joinToString(",")
             "settings put global angle_gl_driver_selection_pkgs '$newPkgs' && settings put global angle_gl_driver_selection_values '$newVals' && echo OK"
         }
-        val r = runner(cmd)
+        val r = shell.runRoot(cmd)
         return if (r.success) {
-            if (enable) "OK ANGLE ativado para $packageName via $modeTag" else "OK ANGLE desativado para $packageName via $modeTag"
+            if (enable) "OK ANGLE ativado para $packageName via Root" else "OK ANGLE desativado para $packageName via Root"
         } else {
-            "Erro ANGLE ($modeTag): ${r.combinedOutput()}"
+            "Erro ANGLE (Root): ${r.combinedOutput()}"
         }
     }
 
@@ -897,42 +840,29 @@ object DriverInjectorEngine {
         packageName: String,
         apkFiles: List<File>,
         uninstallFirst: Boolean,
-        shell: RootShell,
-        shizuku: ShizukuBridge?
+        shell: RootShell
     ): String {
         require(packageName.matches(PKG_REGEX)) { "Pacote inválido." }
         if (apkFiles.isEmpty()) error("Nenhum APK para instalar.")
-        val useRoot = shell.rootCheck()
-        val runner: (String) -> ShellOutput = when {
-            useRoot -> shell::runRoot
-            shizuku?.isReady() == true -> shizuku::runCommand
-            else -> error("Root ou Shizuku necessário para instalação silenciosa.")
-        }
-        val modeTag = if (useRoot) "Root" else "Shizuku"
-        val res = installRemoteApkPathsViaRunner(packageName, apkFiles.map { it.absolutePath }, uninstallFirst, runner)
+        if (!shell.rootCheck()) error("Root necessário para instalação silenciosa.")
+        val res = installRemoteApkPathsViaRunner(packageName, apkFiles.map { it.absolutePath }, uninstallFirst, shell::runRoot)
         return if (res.success) {
-            "OK $packageName instalado (${apkFiles.size} APK(s)) via $modeTag!"
+            "OK $packageName instalado (${apkFiles.size} APK(s)) via Root!"
         } else {
-            "Erro na instalação via $modeTag: ${res.combinedOutput()}"
+            "Erro na instalação via Root: ${res.combinedOutput()}"
         }
     }
 
     fun launchAppClean(
         context: Context,
         packageName: String,
-        shell: RootShell,
-        shizuku: ShizukuBridge? = null
+        shell: RootShell
     ): String {
         if (shell.rootCheck()) {
             val r = shell.runRoot(
                 "am force-stop '$packageName' && sleep 0.35 && monkey -p '$packageName' -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 && echo OK"
             )
             if (r.success) return "OK $packageName reiniciado e aberto via Root"
-        } else if (shizuku?.isReady() == true) {
-            val r = shizuku.runCommand(
-                "am force-stop '$packageName' && sleep 0.35 && monkey -p '$packageName' -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 && echo OK"
-            )
-            if (r.success) return "OK $packageName reiniciado e aberto via Shizuku"
         }
         val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
             ?: return "Erro: app $packageName não encontrado para abrir."
@@ -945,26 +875,21 @@ object DriverInjectorEngine {
         packageName: String,
         appLabel: String,
         driver: VulkanDriverPackage?,
-        shell: RootShell,
-        shizuku: ShizukuBridge? = null
+        shell: RootShell
     ): VulkanVerificationResult {
         val ts = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
         val drvName = driver?.name ?: "Padrão do Sistema"
-        val useRoot = shell.rootCheck()
-        val useShizuku = !useRoot && (shizuku?.isReady() == true)
 
-        if (!useRoot && !useShizuku) {
+        if (!shell.rootCheck()) {
             return VulkanVerificationResult(
                 packageName = packageName,
                 appLabel = appLabel,
                 driverName = drvName,
                 status = VulkanLoadStatus.APP_NOT_RUNNING,
-                summary = "Verificação ao vivo requer Root ou Shizuku. Sem ambos, confirme pelo Toast 'KLEE Driver: ...' ou no Vulkan Caps Viewer.",
+                summary = "Verificação ao vivo via /proc/maps requer Root. No Modo Sem Root, confirme pelo Toast 'KLEE Driver: ...' ou no Vulkan Caps Viewer.",
                 timestamp = ts
             )
         }
-
-        val runner: (String) -> ShellOutput = if (useRoot) shell::runReadOnly else shizuku!!::runCommand
 
         val script = buildString {
             append("( ")
@@ -974,24 +899,20 @@ object DriverInjectorEngine {
             append("fi; ")
             append("main_pid=\$(printf '%s' \"\$pids\" | awk '{print \$1}'); ")
             append("printf 'PID|%s\\n' \"\$main_pid\"; ")
-            if (useRoot) {
-                append("if [ -r '/data/user/0/$packageName/files/klee_adrenotools/boot_trace.txt' ]; then ")
-                append("  tail -n 40 '/data/user/0/$packageName/files/klee_adrenotools/boot_trace.txt' 2>/dev/null | sed 's/^/TRACE|/'; ")
-                append("fi; ")
-            }
+            append("if [ -r '/data/user/0/$packageName/files/klee_adrenotools/boot_trace.txt' ]; then ")
+            append("  tail -n 40 '/data/user/0/$packageName/files/klee_adrenotools/boot_trace.txt' 2>/dev/null | sed 's/^/TRACE|/'; ")
+            append("fi; ")
             append("if [ -n \"\$pids\" ]; then ")
-            if (useRoot) {
-                append("  cnt=0; ")
-                append("  for p in \$pids; do ")
-                append("    [ -r \"/proc/\$p/maps\" ] || continue; ")
-                append("    grep -iE 'vulkan|panvk|panfrost|turnip|freedreno|mali|adreno|angle|klee_adrenotools|klee_vk_bridge|libhook_impl|libmain_hook|memfd' \"/proc/\$p/maps\" 2>/dev/null | ")
-                append("      awk 'NF>=6 { key=\$5\"|\"\$6; if (!seen[key]++) printf \"MAP|%s|%s\\n\", \$5, \$6 }'; ")
-                append("    cnt=\$((cnt + 1)); [ \"\$cnt\" -ge 3 ] && break; ")
-                append("  done; ")
-            }
+            append("  cnt=0; ")
+            append("  for p in \$pids; do ")
+            append("    [ -r \"/proc/\$p/maps\" ] || continue; ")
+            append("    grep -iE 'vulkan|panvk|panfrost|turnip|freedreno|mali|adreno|angle|klee_adrenotools|klee_vk_bridge|klee_vk_wrapper|libhook_impl|libmain_hook|memfd' \"/proc/\$p/maps\" 2>/dev/null | ")
+            append("      awk 'NF>=6 { key=\$5\"|\"\$6; if (!seen[key]++) printf \"MAP|%s|%s\\n\", \$5, \$6 }'; ")
+            append("    cnt=\$((cnt + 1)); [ \"\$cnt\" -ge 3 ] && break; ")
+            append("  done; ")
             append("  if [ -n \"\$main_pid\" ]; then ")
             append("    logcat -d -t 3000 --pid=\"\$main_pid\" 2>/dev/null | ")
-            append("      grep -iE 'KLEE-Bootstrap|KLEE-Bridge|KLEE-Hooks|hook_impl|adrenotools|vulkan|panvk|panfrost|turnip|mesa|dlopen|angle|avc|denied|fatal|sigsegv|sigabrt|VK_ERROR|setenv' | ")
+            append("      grep -iE 'KLEE-Bootstrap|KLEE-Bridge|KLEE-Hooks|KLEE-Wrapper|hook_impl|adrenotools|vulkan|panvk|panfrost|turnip|mesa|dlopen|angle|avc|denied|fatal|sigsegv|sigabrt|VK_ERROR|setenv' | ")
             append("      tail -n 40 | sed 's/^/LOG|/'; ")
             append("  fi; ")
             append("else ")
@@ -1005,7 +926,7 @@ object DriverInjectorEngine {
             append(")")
         }
 
-        val r = runner(script)
+        val r = shell.runReadOnly(script)
         var pid: Int? = null
         val mapped = mutableListOf<String>()
         val seen = linkedSetOf<String>()
@@ -1040,6 +961,7 @@ object DriverInjectorEngine {
         val adrenoActive = mapped.any {
             val l = it.lowercase(Locale.US)
             l.contains("klee_adrenotools/driver/") || l.contains("libvulkan_panfrost") || l.contains("libvulkan_freedreno") || l.contains("turnip") ||
+                l.contains("libklee_vk_wrapper") ||
                 (driver != null && l.contains(driver.primaryLibName.lowercase(Locale.US))) ||
                 (l.contains("libhook_impl") && logConfirmedCustom)
         } || logConfirmedCustom
@@ -1053,13 +975,12 @@ object DriverInjectorEngine {
                 it.contains("adrenotools_open_libvulkan FAILED", true) || it.contains("SIGSEGV", true)
         }
 
-        val viaTag = if (useRoot) "Root" else "Shizuku"
         val status: VulkanLoadStatus
         val summary: String
         when {
             pid == null && hasCrash -> {
                 status = VulkanLoadStatus.ERROR_DETECTED
-                summary = "$appLabel fechou/crashou ao abrir ($viaTag). Confira o log abaixo (verifique se possui Anti-Tamper)."
+                summary = "$appLabel fechou/crashou ao abrir. Confira o log abaixo (verifique se possui Anti-Tamper)."
             }
             pid == null -> {
                 status = VulkanLoadStatus.APP_NOT_RUNNING
@@ -1067,11 +988,11 @@ object DriverInjectorEngine {
             }
             adrenoActive -> {
                 status = VulkanLoadStatus.LOADED_CUSTOM
-                summary = "Driver '$drvName' CARREGADO via AdrenoTools (PID $pid · $viaTag)${if (angleLoaded) " + ANGLE" else ""}!"
+                summary = "Driver '$drvName' CARREGADO via AdrenoTools (PID $pid)${if (angleLoaded) " + ANGLE" else ""}!"
             }
             hasCrash -> {
                 status = VulkanLoadStatus.ERROR_DETECTED
-                summary = "Erro detectado no processo $appLabel (PID $pid · $viaTag). Veja o logcat abaixo."
+                summary = "Erro detectado no processo $appLabel (PID $pid). Veja o logcat abaixo."
             }
             hasStockVulkan -> {
                 status = VulkanLoadStatus.LOADED_STOCK
@@ -1079,11 +1000,7 @@ object DriverInjectorEngine {
             }
             else -> {
                 status = VulkanLoadStatus.VULKAN_NOT_MAPPED
-                summary = if (useShizuku) {
-                    "$appLabel está rodando (PID $pid · Shizuku), sem log KLEE-Bootstrap ainda (verifique se o APK injetado está instalado)."
-                } else {
-                    "$appLabel (PID $pid) ainda não mapeou Vulkan${if (angleLoaded) " (ANGLE ativo)" else ""}."
-                }
+                summary = "$appLabel (PID $pid) ainda não mapeou Vulkan${if (angleLoaded) " (ANGLE ativo)" else ""}."
             }
         }
 
@@ -1112,12 +1029,11 @@ object DriverInjectorEngine {
         lastVerification: VulkanVerificationResult?,
         logs: List<ActionLogEntry>
     ): String = buildString {
-        appendLine("=== KLEE Driver Injector v1.4.1 - Relatório de Diagnóstico ===")
+        appendLine("=== KLEE Driver Injector v1.5.0 - Relatório de Diagnóstico ===")
         appendLine("Dispositivo: ${status.deviceModel} (${status.hardwareSoc})")
         appendLine("Sistema: ${status.androidVersion}")
         appendLine("Modo: ${status.rootDetail}")
-        appendLine("Shizuku: binder=${status.shizukuAlive}, autorizado=${status.shizukuGranted}, uid=${status.shizukuUid}")
-        if (status.hasRoot || status.hasShizuku) {
+        if (status.hasRoot) {
             appendLine("Props: ro.hardware.vulkan=${status.roHardwareVulkan.ifBlank { "(vazio)" }} · ro.hardware.egl=${status.roHardwareEgl.ifBlank { "(vazio)" }}")
             appendLine("ANGLE global: ${status.angleAppsSummary}")
         }
@@ -1162,10 +1078,10 @@ object DriverInjectorEngine {
         logs.forEach { l ->
             appendLine("[${if (l.isError) "ERR" else "OK "} ${l.timestamp}] ${l.action} => ${l.detail}")
         }
-        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.4.1 ===")
+        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.5.0 ===")
     }
 
-    // ---------- Internal Privileged Install Helpers (Root & Shizuku) ----------
+    // ---------- Internal Privileged Install Helpers (Root) ----------
 
     private fun installApkSetViaRoot(
         packageName: String,

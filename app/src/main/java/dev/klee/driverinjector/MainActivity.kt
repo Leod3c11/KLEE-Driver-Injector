@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.*
@@ -28,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -35,6 +37,7 @@ import dev.klee.driverinjector.ui.components.FeedbackBanner
 import dev.klee.driverinjector.ui.screens.AppsScreen
 import dev.klee.driverinjector.ui.screens.DriversScreen
 import dev.klee.driverinjector.ui.screens.LogsScreen
+import dev.klee.driverinjector.ui.screens.WrapperLabScreen
 import dev.klee.driverinjector.ui.theme.DriverInjectorTheme
 import dev.klee.driverinjector.ui.theme.InjectorColors
 import kotlinx.coroutines.delay
@@ -72,7 +75,7 @@ private data class NavTab(val route: String, val label: String, val icon: ImageV
 
 @Composable
 private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
-    val activityContext = androidx.compose.ui.platform.LocalContext.current
+    val activityContext = LocalContext.current
     val systemStatus by vm.systemStatus.collectAsState()
     val forceNoRoot by vm.forceNoRootMode.collectAsState()
     val drivers by vm.drivers.collectAsState()
@@ -87,6 +90,8 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
     val externalBundle by vm.externalBundle.collectAsState()
     val appApis by vm.appGraphicsApis.collectAsState()
     val probeResult by vm.probeResult.collectAsState()
+    val stockVulkanProfile by vm.stockVulkanProfile.collectAsState()
+    val lastWrapperResult by vm.lastWrapperResult.collectAsState()
     val verification by vm.verification.collectAsState()
     val progressText by vm.progressText.collectAsState()
     val busy by vm.busy.collectAsState()
@@ -101,14 +106,15 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
         listOf(
             NavTab("APPS", "Apps", Icons.Rounded.Apps),
             NavTab("DRIVERS", "Drivers", Icons.Rounded.FolderZip),
+            NavTab("WRAPPER", "Wrapper", Icons.Rounded.AutoAwesome),
             NavTab("LOGS", "Logs", Icons.Rounded.Terminal)
         )
     }
 
     val effectiveRoot = systemStatus.hasRoot && !forceNoRoot
     val ambientAccent = when {
+        currentTab == "WRAPPER" -> InjectorColors.Vulkan
         effectiveRoot -> InjectorColors.Success
-        systemStatus.hasShizuku -> InjectorColors.Angle
         else -> InjectorColors.Vulkan
     }
 
@@ -143,7 +149,6 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
             .fillMaxSize()
             .background(InjectorColors.Background)
     ) {
-        // Subtle ambient top-edge gradient aura tinted by active engine mode
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -152,7 +157,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                     Brush.verticalGradient(
                         colors = listOf(
                             ambientAccent.copy(alpha = 0.12f),
-                            InjectorColors.Vulkan.copy(alpha = 0.04f),
+                            InjectorColors.Primary.copy(alpha = 0.04f),
                             Color.Transparent
                         )
                     )
@@ -218,7 +223,6 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                                 busy = busy,
                                 onToggleForceNoRoot = vm::setForceNoRootMode,
                                 onRecheckRoot = vm::recheckRoot,
-                                onRequestShizuku = vm::requestShizukuPermission,
                                 onLoadApps = vm::loadInstalledApps,
                                 onDetectApi = vm::detectGraphicsApiForPackage,
                                 onSaveRule = vm::saveRule,
@@ -230,7 +234,6 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                                 onBuildNoRootApk = vm::buildNoRootApk,
                                 onInstallNoRootApk = vm::installNoRootBundle,
                                 onUninstallOriginal = vm::requestUninstallOriginal,
-                                onApplyAngleNow = vm::applyAngleNow,
                                 onCopyAdbAngle = vm::copyAdbAngleCommand,
                                 onInspectExternalArchive = vm::inspectExternalArchive,
                                 onDismissExternalPreview = vm::dismissExternalPreview,
@@ -246,6 +249,17 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                                 onImportZip = vm::importDriverZip,
                                 onProbeDriver = vm::probeDriver,
                                 onDeleteDriver = vm::deleteDriver
+                            )
+                            "WRAPPER" -> WrapperLabScreen(
+                                stockProfile = stockVulkanProfile,
+                                drivers = drivers,
+                                lastWrapperResult = lastWrapperResult,
+                                probeResult = probeResult,
+                                progressText = progressText,
+                                busy = busy,
+                                onInspectStock = vm::inspectStockVulkan,
+                                onBuildWrapper = vm::buildVulkanWrapper,
+                                onProbeDriver = vm::probeDriver
                             )
                             "LOGS" -> LogsScreen(
                                 logs = logs,
@@ -272,7 +286,7 @@ private fun FloatingPillBottomBar(
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
@@ -290,8 +304,8 @@ private fun FloatingPillBottomBar(
                     ),
                     shape = RoundedCornerShape(24.dp)
                 )
-                .padding(horizontal = 8.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             tabs.forEach { tab ->
@@ -302,7 +316,7 @@ private fun FloatingPillBottomBar(
                         InjectorColors.Vulkan.copy(alpha = 0.22f)
                     )
                 )
-                Row(
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .clip(RoundedCornerShape(18.dp))
@@ -316,9 +330,9 @@ private fun FloatingPillBottomBar(
                             }
                         )
                         .clickable { onSelect(tab.route) }
-                        .padding(vertical = 10.dp, horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
+                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Icon(
                         imageVector = tab.icon,
@@ -326,11 +340,10 @@ private fun FloatingPillBottomBar(
                         tint = if (selected) InjectorColors.Primary else InjectorColors.TextMuted,
                         modifier = Modifier.size(20.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
                     Text(
                         text = tab.label,
                         color = if (selected) InjectorColors.TextPrimary else InjectorColors.TextMuted,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         maxLines = 1
                     )

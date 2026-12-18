@@ -36,3 +36,17 @@ target_link_libraries(klee_vk_bridge PRIVATE
     log
     dl
 )
+
+# Standalone Vulkan ICD Wrapper template (.so) patched dynamically by Wrapper Lab
+add_library(klee_vk_wrapper SHARED
+    vk_wrapper.cpp
+)
+
+target_link_options(klee_vk_wrapper PRIVATE
+    "-Wl,-z,max-page-size=16384"
+)
+
+target_link_libraries(klee_vk_wrapper PRIVATE
+    log
+    dl
+)
