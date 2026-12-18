@@ -51,7 +51,8 @@ tasks.register("packageNativeLibsToPatcher") {
             "libhook_impl.so",
             "libfile_redirect_hook.so",
             "libmain_hook.so",
-            "libgsl_alloc_hook.so"
+            "libgsl_alloc_hook.so",
+            "libklee_vk_wrapper.so"
         )
 
         val candidateDirs = listOf(

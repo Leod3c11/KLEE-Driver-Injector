@@ -71,8 +71,11 @@ static constexpr size_t kConfigSlotSize = 32768;
 static constexpr size_t kConfigMagicLen = 26; // strlen("__KLEE_WRAPPER_CFG_START__")
 
 extern "C" {
-extern const char kKleeWrapperEmbeddedConfig[kConfigSlotSize];
-__attribute__((visibility("default"), aligned(16), used)) const char kKleeWrapperEmbeddedConfig[kConfigSlotSize] =
+// IMPORTANT: Must be NON-const (.data) and read through volatile!
+// If declared const (.rodata), Clang -O2 proves byte[26] == '\0' at compile time
+// and completely eliminates the embedded JSON config reader!
+extern char kKleeWrapperEmbeddedConfig[kConfigSlotSize];
+__attribute__((visibility("default"), aligned(16), used)) char kKleeWrapperEmbeddedConfig[kConfigSlotSize] =
     "__KLEE_WRAPPER_CFG_START__";
 }
 
@@ -258,9 +261,19 @@ static std::string readFileToString(const std::string &path) {
 }
 
 static std::string readEmbeddedOrSidecarConfigJson() {
-    const char *embeddedStart = kKleeWrapperEmbeddedConfig + kConfigMagicLen;
+    volatile const char *base = kKleeWrapperEmbeddedConfig;
+    asm volatile("" : "+r"(base) :: "memory");
+    volatile const char *embeddedStart = base + kConfigMagicLen;
     if (embeddedStart[0] == '{') {
-        return std::string(embeddedStart);
+        std::string out;
+        out.reserve(1024);
+        const size_t maxLen = kConfigSlotSize - kConfigMagicLen - 1;
+        for (size_t i = 0; i < maxLen; ++i) {
+            char c = embeddedStart[i];
+            if (c == '\0') break;
+            out.push_back(c);
+        }
+        if (!out.empty()) return out;
     }
     std::string selfDir = getSelfDir();
     if (!selfDir.empty()) {
@@ -405,6 +418,8 @@ static bool tryBindTargetHandle(void *handle, const std::string &path, bool clos
     return false;
 }
 
+static std::string gCachedCustomTarget;
+
 extern "C" {
 
 KLEE_EXPORT int klee_wrapper_needs_stock_hal() {
@@ -412,11 +427,26 @@ KLEE_EXPORT int klee_wrapper_needs_stock_hal() {
     return (cfg.targetMode == "CUSTOM" && !cfg.targetLib.empty()) ? 0 : 1;
 }
 
+KLEE_EXPORT const char *klee_wrapper_get_custom_target() {
+    WrapperConfig cfg = parseConfigJson(readEmbeddedOrSidecarConfigJson());
+    gCachedCustomTarget = (cfg.targetMode == "CUSTOM") ? cfg.targetLib : "";
+    return gCachedCustomTarget.c_str();
+}
+
+KLEE_EXPORT void klee_wrapper_get_debug_info(char *outBuf, size_t outSize) {
+    if (!outBuf || outSize == 0) return;
+    std::string raw = readEmbeddedOrSidecarConfigJson();
+    WrapperConfig cfg = parseConfigJson(raw);
+    std::snprintf(outBuf, outSize, "cfgLen=%zu|cfgName=%s|cfgMode=%s|cfgAddExts=%zu|cfgFeats=%zu",
+                  raw.size(), cfg.wrapperName.c_str(), cfg.targetMode.c_str(),
+                  cfg.addExtensions.size(), cfg.enableFeatures.size());
+}
+
 KLEE_EXPORT void klee_wrapper_set_stock_hal(const char *origFilename, void *realStockHandle) {
     std::lock_guard<std::mutex> lock(gMutex);
     gInjectedStockPath = origFilename ? origFilename : "stock-hal";
     gInjectedStockHandle = realStockHandle;
-    WLOGI("Received OEM stock HAL from hook_impl: path='%s' handle=%p",
+    WLOGI("Received target HAL from hook_impl: path='%s' handle=%p",
           gInjectedStockPath.c_str(), realStockHandle);
 }
 
@@ -429,17 +459,23 @@ static void ensureWrapperInitialized() {
 
     std::string selfDir = getSelfDir();
 
-    // 1. Load config from embedded .rodata slot first, or sidecar klee_wrapper_config.json
-    gCfg = parseConfigJson(readEmbeddedOrSidecarConfigJson());
+    // 1. Load config from embedded .data slot first, or sidecar klee_wrapper_config.json
+    std::string cfgJson = readEmbeddedOrSidecarConfigJson();
+    gCfg = parseConfigJson(cfgJson);
 
-    WLOGI("Init wrapper='%s' targetMode=%s targetLib='%s' addExts=%zu feats=%zu apiOverride=0x%x wsi=%d bcn=%d",
-          gCfg.wrapperName.c_str(), gCfg.targetMode.c_str(), gCfg.targetLib.c_str(),
+    WLOGI("Init wrapper='%s' cfgLen=%zu targetMode=%s targetLib='%s' addExts=%zu feats=%zu apiOverride=0x%x wsi=%d bcn=%d",
+          gCfg.wrapperName.c_str(), cfgJson.size(), gCfg.targetMode.c_str(), gCfg.targetLib.c_str(),
           gCfg.addExtensions.size(), gCfg.enableFeatures.size(),
           gCfg.apiVersionOverride, gCfg.wsiPresentMode, gCfg.bcnCompat ? 1 : 0);
 
-    // 2. Load custom companion driver if wrapping a Turnip/PanVK/custom .so
+    // 2. Preferred path for BOTH STOCK and CUSTOM: exact target handle handed off by KLEE's hook_impl.cpp
+    if (gInjectedStockHandle) {
+        if (tryBindTargetHandle(gInjectedStockHandle, gInjectedStockPath, false)) return;
+        WLOGW("Injected target HAL '%s' failed to bind, trying fallback discovery", gInjectedStockPath.c_str());
+    }
+
+    // 3. Fallback custom companion driver loading (for external loaders like Winlator/Eden)
     if (gCfg.targetMode == "CUSTOM" && !gCfg.targetLib.empty()) {
-        // First try relative name so linker resolves inside driverNs (with sibling .so paths)
         if (gCfg.targetLib[0] != '/') {
             void *hRel = dlopen(gCfg.targetLib.c_str(), RTLD_NOW | RTLD_LOCAL);
             if (tryBindTargetHandle(hRel, gCfg.targetLib, true)) return;
@@ -453,12 +489,6 @@ static void ensureWrapperInitialized() {
         if (tryBindTargetHandle(hFull, fullPath, true)) return;
         WLOGW("Failed loading custom target '%s' (%s), falling back to stock HAL",
               fullPath.c_str(), dlerror() ? dlerror() : "unknown");
-    }
-
-    // 3. Preferred stock path: exact OEM HAL handle passed by KLEE's hook_impl.cpp
-    if (gInjectedStockHandle) {
-        if (tryBindTargetHandle(gInjectedStockHandle, gInjectedStockPath, false)) return;
-        WLOGW("Injected stock HAL '%s' failed to bind, trying fallback discovery", gInjectedStockPath.c_str());
     }
 
     // 4. Fallback stock HAL discovery (for external loaders like Winlator/Eden without KLEE hook_impl)
@@ -521,7 +551,25 @@ static PFN_vkVoidFunction lookupSafeShim(const char *name) {
         "vkCmdEndQueryIndexedEXT",
         "vkResetQueryPoolEXT",
         "vkCmdPushDescriptorSetKHR",
-        "vkCmdPushDescriptorSetWithTemplateKHR"
+        "vkCmdPushDescriptorSetWithTemplateKHR",
+        "vkCmdSetAlphaToOneEnableEXT",
+        "vkCmdSetTessellationDomainOriginEXT",
+        "vkCmdSetColorBlendAdvancedEXT",
+        "vkCmdSetConservativeRasterizationModeEXT",
+        "vkCmdSetExtraPrimitiveOverestimationSizeEXT",
+        "vkCmdSetLineStippleEnableEXT",
+        "vkCmdSetSampleLocationsEnableEXT",
+        "vkCmdSetSampleLocationsEXT",
+        "vkCmdSetDepthBias2EXT",
+        "vkCmdSetAttachmentFeedbackLoopEnableEXT",
+        "vkCmdDrawMultiEXT",
+        "vkCmdDrawMultiIndexedEXT",
+        "vkCmdSetRenderingAttachmentLocationsKHR",
+        "vkCmdSetRenderingInputAttachmentIndicesKHR",
+        "vkCmdBindIndexBuffer2KHR",
+        "vkCmdPushConstants2KHR",
+        "vkCmdBindDescriptorSets2KHR",
+        "vkCmdPushDescriptorSet2KHR"
     };
     if (kVoidCmdShims.count(name) > 0) {
         return reinterpret_cast<PFN_vkVoidFunction>(&kleeNoOpVoid0);
@@ -852,7 +900,7 @@ static VKAPI_ATTR void VKAPI_CALL wrapGetPhysicalDeviceFeatures2(
                 }
                 break;
             case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_INDEX_TYPE_UINT8_FEATURES_EXT:
-                if (hasAddedExt("VK_EXT_index_type_uint8")) {
+                if (hasAddedExt("VK_EXT_index_type_uint8") || hasAddedExt("VK_KHR_index_type_uint8")) {
                     reinterpret_cast<VkPhysicalDeviceIndexTypeUint8FeaturesEXT *>(node)->indexTypeUint8 = VK_TRUE;
                 }
                 break;
@@ -879,6 +927,203 @@ static VKAPI_ATTR void VKAPI_CALL wrapGetPhysicalDeviceFeatures2(
             case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_4_FEATURES:
                 if (hasAddedExt("VK_KHR_maintenance4")) {
                     reinterpret_cast<VkPhysicalDeviceMaintenance4Features *>(node)->maintenance4 = VK_TRUE;
+                }
+                break;
+#ifdef VK_EXT_extended_dynamic_state3
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT:
+                if (hasAddedExt("VK_EXT_extended_dynamic_state3")) {
+                    auto *s = reinterpret_cast<VkPhysicalDeviceExtendedDynamicState3FeaturesEXT *>(node);
+                    s->extendedDynamicState3TessellationDomainOrigin = VK_TRUE;
+                    s->extendedDynamicState3DepthClampEnable = VK_TRUE;
+                    s->extendedDynamicState3PolygonMode = VK_TRUE;
+                    s->extendedDynamicState3RasterizationSamples = VK_TRUE;
+                    s->extendedDynamicState3SampleMask = VK_TRUE;
+                    s->extendedDynamicState3AlphaToCoverageEnable = VK_TRUE;
+                    s->extendedDynamicState3AlphaToOneEnable = VK_TRUE;
+                    s->extendedDynamicState3LogicOpEnable = VK_TRUE;
+                    s->extendedDynamicState3ColorBlendEnable = VK_TRUE;
+                    s->extendedDynamicState3ColorBlendEquation = VK_TRUE;
+                    s->extendedDynamicState3ColorWriteMask = VK_TRUE;
+                    s->extendedDynamicState3ProvokingVertexMode = VK_TRUE;
+                    s->extendedDynamicState3DepthClipEnable = VK_TRUE;
+                    s->extendedDynamicState3DepthClipNegativeOneToOne = VK_TRUE;
+                    s->extendedDynamicState3LineRasterizationMode = VK_TRUE;
+                    s->extendedDynamicState3LineStippleEnable = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_EXT_depth_clip_control
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_CONTROL_FEATURES_EXT:
+                if (hasAddedExt("VK_EXT_depth_clip_control")) {
+                    reinterpret_cast<VkPhysicalDeviceDepthClipControlFeaturesEXT *>(node)->depthClipControl = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_EXT_line_rasterization
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINE_RASTERIZATION_FEATURES_EXT:
+                if (hasAddedExt("VK_EXT_line_rasterization") || hasAddedExt("VK_KHR_line_rasterization")) {
+                    auto *s = reinterpret_cast<VkPhysicalDeviceLineRasterizationFeaturesEXT *>(node);
+                    s->rectangularLines = VK_TRUE;
+                    s->bresenhamLines = VK_TRUE;
+                    s->smoothLines = VK_TRUE;
+                    s->stippledRectangularLines = VK_TRUE;
+                    s->stippledBresenhamLines = VK_TRUE;
+                    s->stippledSmoothLines = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_EXT_4444_formats
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_4444_FORMATS_FEATURES_EXT:
+                if (hasAddedExt("VK_EXT_4444_formats")) {
+                    auto *s = reinterpret_cast<VkPhysicalDevice4444FormatsFeaturesEXT *>(node);
+                    s->formatA4R4G4B4 = VK_TRUE;
+                    s->formatA4B4G4R4 = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_EXT_primitive_topology_list_restart
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRIMITIVE_TOPOLOGY_LIST_RESTART_FEATURES_EXT:
+                if (hasAddedExt("VK_EXT_primitive_topology_list_restart")) {
+                    auto *s = reinterpret_cast<VkPhysicalDevicePrimitiveTopologyListRestartFeaturesEXT *>(node);
+                    s->primitiveTopologyListRestart = VK_TRUE;
+                    s->primitiveTopologyPatchListRestart = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_EXT_shader_demote_to_helper_invocation
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DEMOTE_TO_HELPER_INVOCATION_FEATURES:
+                if (hasAddedExt("VK_EXT_shader_demote_to_helper_invocation")) {
+                    reinterpret_cast<VkPhysicalDeviceShaderDemoteToHelperInvocationFeatures *>(node)->shaderDemoteToHelperInvocation = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_EXT_non_seamless_cube_map
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_NON_SEAMLESS_CUBE_MAP_FEATURES_EXT:
+                if (hasAddedExt("VK_EXT_non_seamless_cube_map")) {
+                    reinterpret_cast<VkPhysicalDeviceNonSeamlessCubeMapFeaturesEXT *>(node)->nonSeamlessCubeMap = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_EXT_border_color_swizzle
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BORDER_COLOR_SWIZZLE_FEATURES_EXT:
+                if (hasAddedExt("VK_EXT_border_color_swizzle")) {
+                    auto *s = reinterpret_cast<VkPhysicalDeviceBorderColorSwizzleFeaturesEXT *>(node);
+                    s->borderColorSwizzle = VK_TRUE;
+                    s->borderColorSwizzleFromImage = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_EXT_attachment_feedback_loop_layout
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ATTACHMENT_FEEDBACK_LOOP_LAYOUT_FEATURES_EXT:
+                if (hasAddedExt("VK_EXT_attachment_feedback_loop_layout")) {
+                    reinterpret_cast<VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT *>(node)->attachmentFeedbackLoopLayout = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_EXT_attachment_feedback_loop_dynamic_state
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ATTACHMENT_FEEDBACK_LOOP_DYNAMIC_STATE_FEATURES_EXT:
+                if (hasAddedExt("VK_EXT_attachment_feedback_loop_dynamic_state")) {
+                    reinterpret_cast<VkPhysicalDeviceAttachmentFeedbackLoopDynamicStateFeaturesEXT *>(node)->attachmentFeedbackLoopDynamicState = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_EXT_multi_draw
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTI_DRAW_FEATURES_EXT:
+                if (hasAddedExt("VK_EXT_multi_draw")) {
+                    reinterpret_cast<VkPhysicalDeviceMultiDrawFeaturesEXT *>(node)->multiDraw = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_EXT_graphics_pipeline_library
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT:
+                if (hasAddedExt("VK_EXT_graphics_pipeline_library")) {
+                    reinterpret_cast<VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT *>(node)->graphicsPipelineLibrary = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_EXT_depth_bias_control
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_BIAS_CONTROL_FEATURES_EXT:
+                if (hasAddedExt("VK_EXT_depth_bias_control")) {
+                    auto *s = reinterpret_cast<VkPhysicalDeviceDepthBiasControlFeaturesEXT *>(node);
+                    s->depthBiasControl = VK_TRUE;
+                    s->leastRepresentableValueForceUnormRepresentation = VK_TRUE;
+                    s->floatRepresentation = VK_TRUE;
+                    s->depthBiasExact = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_EXT_vertex_attribute_divisor
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_ATTRIBUTE_DIVISOR_FEATURES_EXT:
+                if (hasAddedExt("VK_EXT_vertex_attribute_divisor") || hasAddedExt("VK_KHR_vertex_attribute_divisor")) {
+                    auto *s = reinterpret_cast<VkPhysicalDeviceVertexAttributeDivisorFeaturesEXT *>(node);
+                    s->vertexAttributeInstanceRateDivisor = VK_TRUE;
+                    s->vertexAttributeInstanceRateZeroDivisor = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_KHR_maintenance5
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR:
+                if (hasAddedExt("VK_KHR_maintenance5")) {
+                    reinterpret_cast<VkPhysicalDeviceMaintenance5FeaturesKHR *>(node)->maintenance5 = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_KHR_maintenance6
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_6_FEATURES_KHR:
+                if (hasAddedExt("VK_KHR_maintenance6")) {
+                    reinterpret_cast<VkPhysicalDeviceMaintenance6FeaturesKHR *>(node)->maintenance6 = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_KHR_dynamic_rendering_local_read
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_LOCAL_READ_FEATURES_KHR:
+                if (hasAddedExt("VK_KHR_dynamic_rendering_local_read")) {
+                    reinterpret_cast<VkPhysicalDeviceDynamicRenderingLocalReadFeaturesKHR *>(node)->dynamicRenderingLocalRead = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_KHR_present_id
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_ID_FEATURES_KHR:
+                if (hasAddedExt("VK_KHR_present_id")) {
+                    reinterpret_cast<VkPhysicalDevicePresentIdFeaturesKHR *>(node)->presentId = VK_TRUE;
+                }
+                break;
+#endif
+#ifdef VK_KHR_present_wait
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PRESENT_WAIT_FEATURES_KHR:
+                if (hasAddedExt("VK_KHR_present_wait")) {
+                    reinterpret_cast<VkPhysicalDevicePresentWaitFeaturesKHR *>(node)->presentWait = VK_TRUE;
+                }
+                break;
+#endif
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES:
+                if (hasAddedExt("VK_EXT_host_query_reset")) {
+                    reinterpret_cast<VkPhysicalDeviceHostQueryResetFeatures *>(node)->hostQueryReset = VK_TRUE;
+                }
+                break;
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_CREATION_CACHE_CONTROL_FEATURES:
+                if (hasAddedExt("VK_EXT_pipeline_creation_cache_control")) {
+                    reinterpret_cast<VkPhysicalDevicePipelineCreationCacheControlFeatures *>(node)->pipelineCreationCacheControl = VK_TRUE;
+                }
+                break;
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_TIMELINE_SEMAPHORE_FEATURES:
+                if (hasAddedExt("VK_KHR_timeline_semaphore")) {
+                    reinterpret_cast<VkPhysicalDeviceTimelineSemaphoreFeatures *>(node)->timelineSemaphore = VK_TRUE;
+                }
+                break;
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SCALAR_BLOCK_LAYOUT_FEATURES:
+                if (hasAddedExt("VK_EXT_scalar_block_layout")) {
+                    reinterpret_cast<VkPhysicalDeviceScalarBlockLayoutFeatures *>(node)->scalarBlockLayout = VK_TRUE;
+                }
+                break;
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_INLINE_UNIFORM_BLOCK_FEATURES:
+                if (hasAddedExt("VK_EXT_inline_uniform_block")) {
+                    reinterpret_cast<VkPhysicalDeviceInlineUniformBlockFeatures *>(node)->inlineUniformBlock = VK_TRUE;
+                }
+                break;
+            case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES:
+                if (hasAddedExt("VK_KHR_buffer_device_address")) {
+                    reinterpret_cast<VkPhysicalDeviceBufferDeviceAddressFeatures *>(node)->bufferDeviceAddress = VK_TRUE;
                 }
                 break;
             default:

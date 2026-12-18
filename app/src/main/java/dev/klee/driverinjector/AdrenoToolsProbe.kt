@@ -16,6 +16,8 @@ data class AdrenoToolsProbeResult(
     val driverVkId: String = "",
     val extensionCount: Int = 0,
     val elapsedMs: Long = 0L,
+    val extensions: Set<String> = emptySet(),
+    val hookStatus: String = "",
     val error: String = ""
 )
 
@@ -103,6 +105,13 @@ object AdrenoToolsProbe {
                 error = parts.getOrNull(1)?.ifBlank { raw } ?: raw
             )
         }
+        val exts = parts.getOrNull(9)
+            ?.split(",")
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.toSet()
+            ?: emptySet()
+        val hookStatus = if (parts.size > 10) parts.drop(10).joinToString("|") else ""
         return AdrenoToolsProbeResult(
             driverId = driver.id,
             driverLabel = driver.name,
@@ -113,8 +122,10 @@ object AdrenoToolsProbe {
             driverName = parts.getOrNull(4).orEmpty(),
             driverInfo = parts.getOrNull(5).orEmpty(),
             driverVkId = parts.getOrNull(6).orEmpty(),
-            extensionCount = parts.getOrNull(7)?.toIntOrNull() ?: 0,
-            elapsedMs = parts.getOrNull(8)?.toLongOrNull() ?: 0L
+            extensionCount = parts.getOrNull(7)?.toIntOrNull() ?: exts.size,
+            elapsedMs = parts.getOrNull(8)?.toLongOrNull() ?: 0L,
+            extensions = exts,
+            hookStatus = hookStatus
         )
     }
 }

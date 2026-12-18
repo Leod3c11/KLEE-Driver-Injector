@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -74,7 +75,8 @@ fun WrapperLabScreen(
     var selectedFeatures by remember { mutableStateOf<Set<String>>(emptySet()) }
     var autoSeededProfile by remember { mutableStateOf(false) }
 
-    var extFilter by remember { mutableStateOf("Sugeridas") }
+    var extFilter by remember { mutableStateOf("Faltantes") }
+    var extSearchQuery by remember { mutableStateOf("") }
     var showNativeExts by remember { mutableStateOf(false) }
 
     // Overrides & Workarounds
@@ -133,6 +135,10 @@ fun WrapperLabScreen(
     val recommendedExts = remember(stockProfile) {
         stockProfile?.let { WrapperCatalog.recommendedExtensionsFor(it) }
             ?: WrapperCatalog.EXTENSIONS.filter { it.highPriority }.map { it.name }.toSet()
+    }
+    val missingExts = remember(stockProfile) {
+        stockProfile?.let { WrapperCatalog.missingExtensionsFor(it) }
+            ?: WrapperCatalog.EXTENSIONS.map { it.name }.toSet()
     }
     val recommendedFeats = remember(stockProfile) {
         stockProfile?.let { WrapperCatalog.recommendedFeaturesFor(it) }
@@ -330,20 +336,25 @@ fun WrapperLabScreen(
             modifier = Modifier.fillMaxWidth(),
             accentBorder = InjectorColors.Vulkan.copy(alpha = 0.45f)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Extensões Vulkan do Wrapper", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "${selectedExtensions.size + customExtensions.size} selecionada(s) · baseadas no que falta na sua GPU",
-                        color = InjectorColors.TextMuted,
-                        style = MaterialTheme.typography.labelSmall
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Extensões Vulkan do Wrapper", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "${selectedExtensions.size + customExtensions.size} selecionada(s) · ${missingExts.size} de ${WrapperCatalog.EXTENSIONS.size} faltam no seu driver nativo",
+                            color = InjectorColors.TextMuted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     FilledTonalButton(
                         onClick = {
                             selectedExtensions = recommendedExts
@@ -351,28 +362,57 @@ fun WrapperLabScreen(
                             bcnCompat = stockProfile?.features?.get("textureCompressionBC") != true
                         },
                         shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 4.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = InjectorColors.Vulkan.copy(alpha = 0.18f),
                             contentColor = InjectorColors.Vulkan
                         )
                     ) {
-                        Text("Sugeridas", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        Text("Sugeridas (${recommendedExts.size})", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                    }
+                    FilledTonalButton(
+                        onClick = { selectedExtensions = missingExts },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = InjectorColors.Primary.copy(alpha = 0.16f),
+                            contentColor = InjectorColors.Primary
+                        )
+                    ) {
+                        Text("Todas Faltantes (${missingExts.size})", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                     }
                     TextButton(
                         onClick = {
                             selectedExtensions = emptySet()
                             customExtensions = emptyList()
                         },
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text("Limpar", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
 
+            OutlinedTextField(
+                value = extSearchQuery,
+                onValueChange = { extSearchQuery = it },
+                placeholder = { Text("Buscar extensão (ex: dynamic_state, maintenance5, robustness2)...", style = MaterialTheme.typography.labelSmall) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(17.dp)) },
+                trailingIcon = {
+                    if (extSearchQuery.isNotEmpty()) {
+                        IconButton(onClick = { extSearchQuery = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(11.dp),
+                textStyle = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth()
+            )
+
             // Category Filter Chips
-            val categories = remember { listOf("Sugeridas", "Emuladores / DXVK", "Renderização", "Vulkan Moderno", "Todas") }
+            val categories = remember { listOf("Faltantes", "Emuladores / DXVK", "Renderização", "Vulkan Moderno", "Performance / WSI", "Todas") }
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -386,13 +426,17 @@ fun WrapperLabScreen(
                 }
             }
 
-            val visibleExts = remember(extFilter, stockProfile, recommendedExts) {
-                when (extFilter) {
-                    "Sugeridas" -> WrapperCatalog.EXTENSIONS.filter {
+            val visibleExts = remember(extFilter, extSearchQuery, stockProfile, recommendedExts) {
+                val base = when (extFilter) {
+                    "Faltantes" -> WrapperCatalog.EXTENSIONS.filter {
                         stockProfile?.extensions?.contains(it.name) != true
                     }.sortedByDescending { it.highPriority }
                     "Todas" -> WrapperCatalog.EXTENSIONS
                     else -> WrapperCatalog.EXTENSIONS.filter { it.category == extFilter }
+                }
+                val q = extSearchQuery.trim().lowercase()
+                if (q.isEmpty()) base else base.filter {
+                    it.name.lowercase().contains(q) || it.title.lowercase().contains(q) || it.reason.lowercase().contains(q)
                 }
             }
 
@@ -714,7 +758,7 @@ fun WrapperLabScreen(
                     StatusPill("+${lastWrapperResult.totalExtensionsAdded} exts", InjectorColors.Vulkan)
                 }
                 Text(
-                    "Salvo em ${lastWrapperResult.downloadsHint} e já disponível na lista de Drivers para injetar em qualquer app!",
+                    "Binário ARM64 ELF verificado (${lastWrapperResult.embeddedPayloadBytes} bytes gravados no slot .data) · Salvo em ${lastWrapperResult.downloadsHint} e já disponível na lista de Drivers.",
                     color = InjectorColors.TextSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -732,9 +776,17 @@ fun WrapperLabScreen(
 
         // Inline Probe Feedback when testing wrapper
         if (probeResult != null && lastWrapperResult != null && probeResult.driverLabel == lastWrapperResult.importedDriver.name) {
+            val newlyAddedExts = remember(probeResult, stockProfile) {
+                if (probeResult.success && stockProfile != null && stockProfile.success && probeResult.extensions.isNotEmpty()) {
+                    (probeResult.extensions - stockProfile.extensions).sorted()
+                } else {
+                    emptyList()
+                }
+            }
             val accent = if (probeResult.success) InjectorColors.Success else InjectorColors.Danger
             val wrapperTagActive = probeResult.success && (
-                probeResult.driverInfo.contains("[") ||
+                newlyAddedExts.isNotEmpty() ||
+                    probeResult.driverInfo.contains("[") ||
                     (stockProfile != null && stockProfile.success && (
                         probeResult.extensionCount != stockProfile.extensions.size ||
                             probeResult.apiVersion != stockProfile.apiVersion ||
@@ -802,6 +854,31 @@ fun WrapperLabScreen(
                         color = InjectorColors.TextPrimary,
                         style = MaterialTheme.typography.bodySmall
                     )
+                    if (newlyAddedExts.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 140.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(InjectorColors.ConsoleBg)
+                                .border(1.dp, InjectorColors.Success.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                .verticalScroll(rememberScrollState())
+                                .padding(9.dp)
+                        ) {
+                            Text(
+                                "Confirmadas no Vulkan (+${newlyAddedExts.size}):\n" + newlyAddedExts.joinToString("\n") { "✓ $it" },
+                                color = InjectorColors.SuccessBright,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace)
+                            )
+                        }
+                    }
+                    if (probeResult.hookStatus.isNotBlank()) {
+                        Text(
+                            "Hook: ${probeResult.hookStatus}",
+                            color = InjectorColors.TextMuted,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace)
+                        )
+                    }
                 } else {
                     Text("Erro: ${probeResult.error}", color = InjectorColors.Danger, style = MaterialTheme.typography.bodySmall)
                 }

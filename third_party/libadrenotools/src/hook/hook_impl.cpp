@@ -122,29 +122,80 @@ __attribute__((visibility("default"))) void *hook_android_dlopen_ext(const char 
             LOGI("hook_android_dlopen_ext: hook failed: failed to apply libgsl_alloc_hook!");
     }
 
-    // TODO: If there is already an instance of a Vulkan driver loaded hooks won't be applied, this will only be the case for skiavk generally
-    // To fix this we would need to search /proc/self/maps for the file to a loaded instance of the library in order to read it to patch the soname and load it uniquely
+    // Load custom driver via memfd-backed dlopen_unique first to bypass Android 10-16 (targetSdk >= 29)
+    // SELinux app_data_file:execute restriction and prevent stale linker SONAME caching across probes.
     if (hook_params->featureFlags & ADRENOTOOLS_DRIVER_CUSTOM) {
-        LOGI("hook_android_dlopen_ext: loading custom driver: %s%s", hook_params->customDriverDir.c_str(), hook_params->customDriverName.c_str());
-        void *handle{android_dlopen_ext(hook_params->customDriverName.c_str(), flags, &newExtinfo)};
+        std::string customPath = hook_params->customDriverDir + hook_params->customDriverName;
+        auto writeHookStatus = [&](const std::string &line) {
+            if (hook_params->fileRedirectDir.empty()) return;
+            std::string statusPath = hook_params->fileRedirectDir + "klee_hook_status.txt";
+            FILE *fp = fopen(statusPath.c_str(), "a");
+            if (fp) {
+                fprintf(fp, "%s\n", line.c_str());
+                fclose(fp);
+            }
+        };
+
+        LOGI("hook_android_dlopen_ext: loading custom driver: %s", customPath.c_str());
+        const char *tmpDir = hook_params->tmpLibDir.empty() ? nullptr : hook_params->tmpLibDir.c_str();
+        const char *loadMethod = "memfd_unique";
+        void *handle{linkernsbypass_namespace_dlopen_unique(customPath.c_str(), tmpDir, flags, driverNs)};
+        std::string errUnique;
         if (!handle) {
-            LOGI("hook_android_dlopen_ext: hook failed: failed to load custom driver: %s!", dlerror());
+            const char *e = dlerror();
+            errUnique = e ? e : "unknown";
+            LOGI("hook_android_dlopen_ext: dlopen_unique failed (%s), trying direct android_dlopen_ext", errUnique.c_str());
+            loadMethod = "direct_dlopen";
+            handle = android_dlopen_ext(hook_params->customDriverName.c_str(), flags, &newExtinfo);
+        }
+        if (!handle) {
+            const char *e2 = dlerror();
+            std::string errDirect = e2 ? e2 : "unknown";
+            LOGI("hook_android_dlopen_ext: hook failed: failed to load custom driver: %s!", errDirect.c_str());
+            writeHookStatus("LOAD=FALLBACK|unique=" + errUnique + "|direct=" + errDirect + "|path=" + customPath);
             return fallback();
         }
 
-        // If the custom driver is KLEE Vulkan Wrapper targeting STOCK HAL, open the exact OEM HAL via original extinfo
+        // If the custom driver is KLEE Vulkan Wrapper, hand off either the exact OEM stock HAL or custom target via memfd
         using KleeSetStockHalFn = void (*)(const char *, void *);
         using KleeNeedsStockHalFn = int (*)();
+        using KleeGetCustomTargetFn = const char *(*)();
+        using KleeGetDebugInfoFn = void (*)(char *, size_t);
+
         auto setStockHal = reinterpret_cast<KleeSetStockHalFn>(dlsym(handle, "klee_wrapper_set_stock_hal"));
+        std::string dbgExtra;
         if (setStockHal) {
             auto needsStock = reinterpret_cast<KleeNeedsStockHalFn>(dlsym(handle, "klee_wrapper_needs_stock_hal"));
+            auto getCustomTarget = reinterpret_cast<KleeGetCustomTargetFn>(dlsym(handle, "klee_wrapper_get_custom_target"));
             if (!needsStock || needsStock()) {
                 void *stockHandle = android_dlopen_ext(filename, flags, extinfo);
                 LOGI("hook_android_dlopen_ext: passing OEM stock HAL '%s' (handle=%p) to KLEE wrapper", filename, stockHandle);
                 setStockHal(filename, stockHandle);
+                dbgExtra = std::string("|stockHal=") + filename + (stockHandle ? "(ok)" : "(null)");
+            } else if (getCustomTarget) {
+                const char *customTarget = getCustomTarget();
+                if (customTarget && customTarget[0] != '\0') {
+                    std::string targetFull = (customTarget[0] == '/')
+                        ? std::string(customTarget)
+                        : (hook_params->customDriverDir + customTarget);
+                    void *targetHandle = linkernsbypass_namespace_dlopen_unique(targetFull.c_str(), tmpDir, flags, driverNs);
+                    if (!targetHandle) {
+                        targetHandle = android_dlopen_ext(customTarget, flags, &newExtinfo);
+                    }
+                    LOGI("hook_android_dlopen_ext: passing custom target '%s' (handle=%p) to KLEE wrapper", targetFull.c_str(), targetHandle);
+                    setStockHal(customTarget, targetHandle);
+                    dbgExtra = std::string("|customTarget=") + customTarget + (targetHandle ? "(ok)" : "(null)");
+                }
+            }
+            auto getDbg = reinterpret_cast<KleeGetDebugInfoFn>(dlsym(handle, "klee_wrapper_get_debug_info"));
+            if (getDbg) {
+                char buf[256]{};
+                getDbg(buf, sizeof(buf));
+                if (buf[0] != '\0') dbgExtra += std::string("|") + buf;
             }
         }
 
+        writeHookStatus(std::string("LOAD=OK|method=") + loadMethod + "|path=" + customPath + dbgExtra);
         return handle;
     } else {
         LOGI("hook_android_dlopen_ext: loading default driver: %s", filename);

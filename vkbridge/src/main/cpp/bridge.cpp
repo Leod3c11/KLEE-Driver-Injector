@@ -337,6 +337,24 @@ Java_dev_klee_driverinjector_AdrenoToolsProbe_nativeProbeDriver(
     __android_log_print(ANDROID_LOG_INFO, TAG, "AdrenoToolsProbe: testing %s/%s (hookLibDir=%s)",
                         driverDirStr.c_str(), driverNameStr.c_str(), hookLibDirStr.c_str());
 
+    std::string statusFilePath;
+    if (!redirectDirStr.empty()) {
+        statusFilePath = ensureTrailingSlash(redirectDirStr) + "klee_hook_status.txt";
+        unlink(statusFilePath.c_str());
+    }
+
+    auto readHookStatus = [&]() -> std::string {
+        if (statusFilePath.empty()) return "";
+        FILE *fp = fopen(statusFilePath.c_str(), "rb");
+        if (!fp) return "";
+        std::string out;
+        char buf[512];
+        size_t n;
+        while ((n = fread(buf, 1, sizeof(buf), fp)) > 0) out.append(buf, n);
+        fclose(fp);
+        return sanitizeField(out.c_str());
+    };
+
     void *vkHandle = open_with_adrenotools(
         tempDirStr,
         hookLibDirStr,
@@ -389,9 +407,19 @@ Java_dev_klee_driverinjector_AdrenoToolsProbe_nativeProbeDriver(
         res = pfn_create(&ci, nullptr, &instance);
     }
     if (res != VK_SUCCESS || instance == VK_NULL_HANDLE) {
+        std::string hs = readHookStatus();
         std::ostringstream oss;
         oss << "ERR|vkCreateInstance falhou (VkResult=" << static_cast<int>(res) << ")";
+        if (!hs.empty()) oss << " [" << hs << "]";
         return env->NewStringUTF(oss.str().c_str());
+    }
+
+    std::string hookStatus = readHookStatus();
+    if (hookStatus.find("LOAD=FALLBACK") != std::string::npos) {
+        auto pfn_d = reinterpret_cast<PFN_vkDestroyInstance>(pfn_gipa(instance, "vkDestroyInstance"));
+        if (pfn_d) pfn_d(instance, nullptr);
+        std::string msg = "ERR|Driver customizado falhou ao carregar (caiu em fallback nativo): " + hookStatus;
+        return env->NewStringUTF(msg.c_str());
     }
 
     auto pfn_destroy = reinterpret_cast<PFN_vkDestroyInstance>(pfn_gipa(instance, "vkDestroyInstance"));
@@ -411,6 +439,7 @@ Java_dev_klee_driverinjector_AdrenoToolsProbe_nativeProbeDriver(
         if (pfn_destroy) pfn_destroy(instance, nullptr);
         std::ostringstream oss;
         oss << "ERR|Nenhuma GPU física encontrada pelo driver (VkResult=" << static_cast<int>(res) << ", count=" << devCount << ")";
+        if (!hookStatus.empty()) oss << " [" << hookStatus << "]";
         return env->NewStringUTF(oss.str().c_str());
     }
 
@@ -438,8 +467,18 @@ Java_dev_klee_driverinjector_AdrenoToolsProbe_nativeProbeDriver(
     }
 
     uint32_t extCount = 0;
+    std::string extCsv;
     if (pfn_enumDevExt) {
-        pfn_enumDevExt(gpu, nullptr, &extCount, nullptr);
+        if (pfn_enumDevExt(gpu, nullptr, &extCount, nullptr) == VK_SUCCESS && extCount > 0) {
+            std::vector<VkExtensionProperties> extList(extCount);
+            if (pfn_enumDevExt(gpu, nullptr, &extCount, extList.data()) == VK_SUCCESS) {
+                extList.resize(extCount);
+                for (size_t i = 0; i < extList.size(); ++i) {
+                    if (i > 0) extCsv.push_back(',');
+                    extCsv += extList[i].extensionName;
+                }
+            }
+        }
     }
 
     if (pfn_destroy) {
@@ -462,10 +501,13 @@ Java_dev_klee_driverinjector_AdrenoToolsProbe_nativeProbeDriver(
         << drvInfo << "|"
         << drvId << "|"
         << extCount << "|"
-        << elapsedMs;
+        << elapsedMs << "|"
+        << extCsv << "|"
+        << hookStatus;
 
     std::string result = oss.str();
-    __android_log_print(ANDROID_LOG_INFO, TAG, "AdrenoToolsProbe result: %s", result.c_str());
+    __android_log_print(ANDROID_LOG_INFO, TAG, "AdrenoToolsProbe result: gpu=%s api=%u.%u.%u exts=%u hook=%s",
+                        props.deviceName, apiMaj, apiMin, apiPat, extCount, hookStatus.c_str());
     return env->NewStringUTF(result.c_str());
 }
 

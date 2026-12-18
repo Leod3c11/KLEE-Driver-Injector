@@ -12,8 +12,8 @@ android {
         applicationId = "dev.klee.driverinjector"
         minSdk = 28
         targetSdk = 35
-        versionCode = 11
-        versionName = "1.5.1"
+        versionCode = 12
+        versionName = "1.5.2"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -22,8 +22,11 @@ android {
 
     packaging {
         jniLibs {
-            // Required so AdrenoToolsProbe & VulkanWrapperBuilder can access extracted .so templates
+            // Required so AdrenoToolsProbe can access extracted libhook_impl/libmain_hook/etc.
             useLegacyPackaging = true
+            // Keep unpatched libklee_vk_wrapper.so OUT of nativeLibraryDir (hookLibDir) so linker
+            // can never accidentally fall back to an unpatched template; loaded from .bin resource instead!
+            excludes += "**/libklee_vk_wrapper.so"
         }
     }
 

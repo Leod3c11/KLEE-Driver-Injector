@@ -78,16 +78,21 @@ void *linkernsbypass_namespace_dlopen(const char *filename, int flags, android_n
     #endif
 #endif
 
-void *linkernsbypass_namespace_dlopen_unique(const char *libPath, const char *libTargetDir, int flags, android_namespace_t *ns) {
-    static std::array<char, PATH_MAX> PathBuf{};
+#include <ctime>
 
-    // Used as a unique ID for overwriting soname and creating target lib files
-    static uint16_t TargetId{};
+void *linkernsbypass_namespace_dlopen_unique(const char *libPath, const char *libTargetDir, int flags, android_namespace_t *ns) {
+    char pathBuf[PATH_MAX]{};
+
+    // Combine monotonic nanoseconds + counter so separate libhook_impl.so instances never collide
+    static uint32_t targetId{};
+    struct timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    uint32_t uniq = static_cast<uint32_t>((static_cast<uint64_t>(ts.tv_nsec) ^ (static_cast<uint64_t>(ts.tv_sec) * 2654435761u)) + (targetId++) * 997u);
 
     int libTargetFd{[&] () {
         if (libTargetDir) {
-            snprintf(PathBuf.data(), PathBuf.size(), "%s/%d_patched.so", libTargetDir, TargetId);
-            return open(PathBuf.data(), O_CREAT | O_RDWR, S_IRUSR | S_IWUSR);
+            snprintf(pathBuf, sizeof(pathBuf), "%s/%u_patched.so", libTargetDir, uniq);
+            return open(pathBuf, O_CREAT | O_RDWR | O_TRUNC, S_IRUSR | S_IWUSR);
         } else {
             // If memfd isn't supported errno will contain ENOSYS after calling
             errno = 0;
@@ -101,12 +106,19 @@ void *linkernsbypass_namespace_dlopen_unique(const char *libPath, const char *li
     if (libTargetFd == -1)
         return nullptr;
 
-    // Partially overwrite soname with 3 digits (replacing lib...) with to make sure a cached so isn't loaded
-    std::array<char, 3> sonameOverwrite{};
-    snprintf(sonameOverwrite.data(), sonameOverwrite.size(), "%03u", TargetId++);
+    // Partially overwrite soname with 3 unique base36 chars so a cached .so is never returned
+    static constexpr char kBase36[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+    char sonameOverwrite[4] = {
+        kBase36[(uniq) % 36],
+        kBase36[(uniq / 36) % 36],
+        kBase36[(uniq / 1296) % 36],
+        '\0'
+    };
 
-    if (!elf_soname_patch(libPath, libTargetFd, sonameOverwrite.data()))
+    if (!elf_soname_patch(libPath, libTargetFd, sonameOverwrite)) {
+        close(libTargetFd);
         return nullptr;
+    }
 
     // Load our patched library into the hook namespace
     android_dlextinfo hookExtInfo{
@@ -116,9 +128,11 @@ void *linkernsbypass_namespace_dlopen_unique(const char *libPath, const char *li
     };
 
     // Make a path that looks about right
-    snprintf(PathBuf.data(), PathBuf.size(), "/proc/self/fd/%d", libTargetFd);
+    snprintf(pathBuf, sizeof(pathBuf), "/proc/self/fd/%d", libTargetFd);
 
-    return android_dlopen_ext(PathBuf.data(), flags, &hookExtInfo);
+    void *res = android_dlopen_ext(pathBuf, flags, &hookExtInfo);
+    close(libTargetFd);
+    return res;
 }
 
 static void *align_ptr(void *ptr) {

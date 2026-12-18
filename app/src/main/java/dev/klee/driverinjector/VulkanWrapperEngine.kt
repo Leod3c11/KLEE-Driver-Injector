@@ -86,7 +86,9 @@ data class WrapperBuildResult(
     val importedDriver: VulkanDriverPackage,
     val downloadsHint: String,
     val totalExtensionsAdded: Int,
-    val totalFeaturesAdded: Int
+    val totalFeaturesAdded: Int,
+    val elfVerified: Boolean = true,
+    val embeddedPayloadBytes: Int = 0
 )
 
 object StockVulkanInspector {
@@ -163,7 +165,7 @@ object WrapperCatalog {
     const val VK_API_1_4_303 = (1 shl 22) or (4 shl 12) or 303
 
     val EXTENSIONS: List<WrapperExtensionSpec> = listOf(
-        // Emuladores & DXVK / VKD3D
+        // Emuladores / DXVK / VKD3D-Proton (16)
         WrapperExtensionSpec("VK_EXT_custom_border_color", "Custom Border Color", "Emuladores / DXVK", "Exigida por DXVK, Yuzu/Eden e emuladores modernos para bordas de textura.", true),
         WrapperExtensionSpec("VK_EXT_extended_dynamic_state", "Extended Dynamic State", "Emuladores / DXVK", "Reduz recompilação de pipelines (menos stutter em jogos 3D).", true),
         WrapperExtensionSpec("VK_EXT_extended_dynamic_state2", "Extended Dynamic State 2", "Emuladores / DXVK", "Estados dinâmicos extras (LogicOp, PatchControlPoints, Restart).", true),
@@ -174,24 +176,58 @@ object WrapperCatalog {
         WrapperExtensionSpec("VK_EXT_robustness2", "Robustness 2 (Null Descriptor)", "Emuladores / DXVK", "Suporte a descritores nulos e acesso seguro a buffers (DXVK/VKD3D).", true),
         WrapperExtensionSpec("VK_EXT_depth_clip_control", "Depth Clip Control", "Emuladores / DXVK", "Corrige projeção de profundidade [-1, 1] do OpenGL/emuladores.", true),
         WrapperExtensionSpec("VK_EXT_depth_clip_enable", "Depth Clip Enable", "Emuladores / DXVK", "Separa depth clamp de depth clip em engines modernas.", true),
-        // Renderização & Geometria
-        WrapperExtensionSpec("VK_EXT_index_type_uint8", "Index Type UINT8", "Renderização", "Índices de 8 bits usados em emuladores e jogos mobile.", true),
-        WrapperExtensionSpec("VK_EXT_line_rasterization", "Line Rasterization", "Renderização", "Linhas suaves, Bresenham e stipple para renderização precisa.", false),
-        WrapperExtensionSpec("VK_EXT_color_write_enable", "Color Write Enable", "Renderização", "Controle dinâmico de escrita de canais de cor.", false),
+        WrapperExtensionSpec("VK_EXT_non_seamless_cube_map", "Non-Seamless Cube Map", "Emuladores / DXVK", "Compatibilidade de cubemaps D3D9/D3D11/OpenGL no DXVK e Switch.", true),
+        WrapperExtensionSpec("VK_EXT_border_color_swizzle", "Border Color Swizzle", "Emuladores / DXVK", "Corrige swizzle de cor de borda em texturas no DXVK/emuladores.", true),
+        WrapperExtensionSpec("VK_EXT_color_write_enable", "Color Write Enable", "Emuladores / DXVK", "Controle dinâmico de escrita de canais de cor por attachment.", false),
+        WrapperExtensionSpec("VK_EXT_depth_bias_control", "Depth Bias Control", "Emuladores / DXVK", "Controle exato de depth bias exigido pelo DXVK 2.x e VKD3D.", true),
+        WrapperExtensionSpec("VK_EXT_attachment_feedback_loop_layout", "Attachment Feedback Loop", "Emuladores / DXVK", "Permite ler e escrever no mesmo attachment (DXVK/emuladores).", true),
+        WrapperExtensionSpec("VK_EXT_attachment_feedback_loop_dynamic_state", "Feedback Loop Dynamic State", "Emuladores / DXVK", "Estado dinâmico de feedback loop para reduzir pipelines.", false),
+
+        // Renderização & Shaders (16)
+        WrapperExtensionSpec("VK_EXT_index_type_uint8", "Index Type UINT8 (EXT)", "Renderização", "Índices de 8 bits usados em emuladores e jogos mobile.", true),
+        WrapperExtensionSpec("VK_KHR_index_type_uint8", "Index Type UINT8 (KHR)", "Renderização", "Versão Khronos padrão de índices 8-bit (Vulkan 1.4).", false),
+        WrapperExtensionSpec("VK_EXT_line_rasterization", "Line Rasterization (EXT)", "Renderização", "Linhas suaves, Bresenham e stipple para renderização precisa.", false),
+        WrapperExtensionSpec("VK_KHR_line_rasterization", "Line Rasterization (KHR)", "Renderização", "Versão Khronos de rasterização de linhas (Vulkan 1.4).", false),
         WrapperExtensionSpec("VK_EXT_4444_formats", "4444 Texture Formats", "Renderização", "Formatos de textura RGBA4444 exigidos por DXVK e emuladores.", true),
-        WrapperExtensionSpec("VK_EXT_primitive_topology_list_restart", "Topology List Restart", "Renderização", "Restart de primitivas em triangle lists.", false),
+        WrapperExtensionSpec("VK_EXT_primitive_topology_list_restart", "Topology List Restart", "Renderização", "Restart de primitivas em triangle lists (emuladores/DXVK).", false),
         WrapperExtensionSpec("VK_EXT_shader_demote_to_helper_invocation", "Demote to Helper Invocation", "Renderização", "Necessária para shaders DirectX discard/demote no DXVK.", true),
-        // Core Moderno (Vulkan 1.2 / 1.3)
+        WrapperExtensionSpec("VK_EXT_shader_stencil_export", "Shader Stencil Export", "Renderização", "Permite exportar stencil direto do fragment shader (DXVK/Switch).", true),
+        WrapperExtensionSpec("VK_EXT_shader_viewport_index_layer", "Shader Viewport Index/Layer", "Renderização", "Seleção de viewport/layer no vertex shader (DXVK/VKD3D).", false),
+        WrapperExtensionSpec("VK_EXT_shader_subgroup_ballot", "Subgroup Ballot", "Renderização", "Operações de ballot entre lanes de shader (emuladores).", false),
+        WrapperExtensionSpec("VK_EXT_shader_subgroup_vote", "Subgroup Vote", "Renderização", "Operações de votação entre lanes de shader.", false),
+        WrapperExtensionSpec("VK_EXT_conservative_rasterization", "Conservative Rasterization", "Renderização", "Rasterização conservadora usada em sombras/DX12/VKD3D.", false),
+        WrapperExtensionSpec("VK_EXT_sample_locations", "Sample Locations", "Renderização", "Posições customizadas de MSAA (emuladores e engines 3D).", false),
+        WrapperExtensionSpec("VK_EXT_fragment_shader_interlock", "Fragment Shader Interlock", "Renderização", "Sincronização de ordem de pixels (ROV / emuladores PS3/Switch).", false),
+        WrapperExtensionSpec("VK_EXT_graphics_pipeline_library", "Graphics Pipeline Library (GPL)", "Renderização", "Compilação parcial de pipelines (reduz muito stutter no DXVK 2.x).", true),
+        WrapperExtensionSpec("VK_EXT_multi_draw", "Multi-Draw", "Renderização", "Agrupa múltiplos draw calls em um único comando Vulkan.", false),
+
+        // Vulkan 1.2 / 1.3 / 1.4 Moderno (14)
         WrapperExtensionSpec("VK_KHR_dynamic_rendering", "Dynamic Rendering", "Vulkan Moderno", "Renderização sem VkRenderPass (exigida por engines Vulkan 1.3).", true),
+        WrapperExtensionSpec("VK_KHR_dynamic_rendering_local_read", "Dynamic Rendering Local Read", "Vulkan Moderno", "Leitura local de attachments em dynamic rendering (Vulkan 1.4).", false),
         WrapperExtensionSpec("VK_KHR_synchronization2", "Synchronization 2", "Vulkan Moderno", "Barreiras modernas de sincronização Vulkan 1.3.", true),
         WrapperExtensionSpec("VK_KHR_maintenance4", "Maintenance 4", "Vulkan Moderno", "Alocação e requisitos de memória modernos (Vulkan 1.3).", false),
+        WrapperExtensionSpec("VK_KHR_maintenance5", "Maintenance 5", "Vulkan Moderno", "Melhorias de pipeline/buffers exigidas pelo DXVK 2.4+ e Vulkan 1.4.", true),
+        WrapperExtensionSpec("VK_KHR_maintenance6", "Maintenance 6", "Vulkan Moderno", "Novos comandos de bind/push do Vulkan 1.4.", false),
         WrapperExtensionSpec("VK_KHR_push_descriptor", "Push Descriptors", "Vulkan Moderno", "Atualização rápida de descritores usada por DXVK e emuladores.", true),
         WrapperExtensionSpec("VK_KHR_timeline_semaphore", "Timeline Semaphores", "Vulkan Moderno", "Semáforos de linha do tempo (essenciais em emuladores).", false),
-        WrapperExtensionSpec("VK_KHR_swapchain_mutable_format", "Swapchain Mutable Format", "WSI / Tela", "Permite alternar sRGB/UNORM no swapchain sem recriar.", false),
-        WrapperExtensionSpec("VK_KHR_present_id", "Present ID", "WSI / Tela", "Rastreamento de quadros apresentados para pacing.", false),
-        WrapperExtensionSpec("VK_KHR_present_wait", "Present Wait", "WSI / Tela", "Sincronização de baixa latência por quadro.", false),
-        WrapperExtensionSpec("VK_EXT_host_query_reset", "Host Query Reset", "Vulkan Moderno", "Reset de query pools diretamente pela CPU.", false),
-        WrapperExtensionSpec("VK_EXT_pipeline_creation_cache_control", "Pipeline Cache Control", "Performance", "Evita stutter ao consultar cache de pipelines.", false)
+        WrapperExtensionSpec("VK_KHR_shader_float16_int8", "Shader Float16 / Int8", "Vulkan Moderno", "Precisão FP16 e INT8 em shaders (performance mobile/emuladores).", false),
+        WrapperExtensionSpec("VK_KHR_8bit_storage", "8-bit Storage", "Vulkan Moderno", "Buffers e SSBOs com tipos de 8 bits.", false),
+        WrapperExtensionSpec("VK_KHR_16bit_storage", "16-bit Storage", "Vulkan Moderno", "Buffers e uniformes de 16 bits.", false),
+        WrapperExtensionSpec("VK_KHR_buffer_device_address", "Buffer Device Address (BDA)", "Vulkan Moderno", "Endereçamento direto de GPU pointers (VKD3D-Proton / Switch).", true),
+        WrapperExtensionSpec("VK_KHR_shader_draw_parameters", "Shader Draw Parameters", "Vulkan Moderno", "BaseVertex/BaseInstance em shaders (DXVK/OpenGL).", false),
+        WrapperExtensionSpec("VK_KHR_vertex_attribute_divisor", "Vertex Attribute Divisor (KHR)", "Vulkan Moderno", "Instancing divisor padrão Khronos (Vulkan 1.4).", false),
+
+        // Performance / Memória / WSI (10)
+        WrapperExtensionSpec("VK_EXT_host_query_reset", "Host Query Reset", "Performance / WSI", "Reset de query pools diretamente pela CPU.", false),
+        WrapperExtensionSpec("VK_EXT_pipeline_creation_cache_control", "Pipeline Cache Control", "Performance / WSI", "Evita stutter ao consultar cache de pipelines.", false),
+        WrapperExtensionSpec("VK_EXT_descriptor_indexing", "Descriptor Indexing (Bindless)", "Performance / WSI", "Texturas bindless usadas por engines modernas e VKD3D.", false),
+        WrapperExtensionSpec("VK_EXT_scalar_block_layout", "Scalar Block Layout", "Performance / WSI", "Alinhamento compacto de structs em shaders (DXVK/VKD3D).", false),
+        WrapperExtensionSpec("VK_EXT_inline_uniform_block", "Inline Uniform Block", "Performance / WSI", "Uniformes inline de baixo overhead.", false),
+        WrapperExtensionSpec("VK_EXT_vertex_attribute_divisor", "Vertex Attribute Divisor (EXT)", "Performance / WSI", "Instancing com divisor de atributos (DXVK/emuladores).", true),
+        WrapperExtensionSpec("VK_EXT_memory_budget", "Memory Budget", "Performance / WSI", "Relata VRAM disponível para otimizar cache de texturas.", false),
+        WrapperExtensionSpec("VK_KHR_swapchain_mutable_format", "Swapchain Mutable Format", "Performance / WSI", "Permite alternar sRGB/UNORM no swapchain sem recriar.", false),
+        WrapperExtensionSpec("VK_KHR_present_id", "Present ID", "Performance / WSI", "Rastreamento de quadros apresentados para pacing.", false),
+        WrapperExtensionSpec("VK_KHR_present_wait", "Present Wait", "Performance / WSI", "Sincronização de baixa latência por quadro.", false)
     )
 
     val FEATURES: List<WrapperFeatureSpec> = listOf(
@@ -223,6 +259,14 @@ object WrapperCatalog {
             .toSet()
     }
 
+    fun missingExtensionsFor(profile: StockVulkanProfile): Set<String> {
+        if (!profile.success) return EXTENSIONS.map { it.name }.toSet()
+        return EXTENSIONS
+            .filter { !profile.extensions.contains(it.name) }
+            .map { it.name }
+            .toSet()
+    }
+
     fun recommendedFeaturesFor(profile: StockVulkanProfile): Set<String> {
         if (!profile.success) {
             return FEATURES.filter { it.highPriority }.map { it.key }.toSet()
@@ -239,16 +283,26 @@ object VulkanWrapperBuilder {
     private const val CONFIG_MAGIC = "__KLEE_WRAPPER_CFG_START__"
     private const val CONFIG_SLOT_SIZE = 32768
     private const val WRAPPER_LIB_NAME = "libklee_vk_wrapper.so"
+    private const val TEMPLATE_RESOURCE = "arm64-v8a/libklee_vk_wrapper.so.bin"
+
+    private fun loadTemplateBytes(context: Context): ByteArray {
+        val stream = VulkanWrapperBuilder::class.java.classLoader?.getResourceAsStream(TEMPLATE_RESOURCE)
+        if (stream != null) {
+            return stream.use { it.readBytes() }
+        }
+        val fallbackFile = File(context.applicationInfo.nativeLibraryDir, WRAPPER_LIB_NAME)
+        if (fallbackFile.isFile) {
+            return fallbackFile.readBytes()
+        }
+        error("Template nativo $TEMPLATE_RESOURCE não encontrado dentro do APK.")
+    }
 
     fun buildAndImportWrapper(
         context: Context,
         config: WrapperBuildConfig,
         driverStore: VulkanDriverStore
     ): WrapperBuildResult {
-        val templateSo = File(context.applicationInfo.nativeLibraryDir, WRAPPER_LIB_NAME)
-        if (!templateSo.isFile) {
-            error("Template nativo $WRAPPER_LIB_NAME não encontrado em ${context.applicationInfo.nativeLibraryDir}.")
-        }
+        val templateBytes = loadTemplateBytes(context)
 
         val allExtensions = linkedSetOf<String>()
         allExtensions.addAll(config.selectedExtensions)
@@ -287,7 +341,11 @@ object VulkanWrapperBuilder {
             put("enableFeatures", JSONArray(config.selectedFeatures.toList()))
         }.toString()
 
-        val patchedSoBytes = patchWrapperSoBinary(templateSo.readBytes(), wrapperJson)
+        val (patchedSoBytes, slotOffset) = patchWrapperSoBinary(templateBytes, wrapperJson)
+        val elfOk = verifyPatchedElf(patchedSoBytes, slotOffset, wrapperJson)
+        if (!elfOk) {
+            error("Falha na autoverificação do binário ELF após gravar a configuração do wrapper.")
+        }
 
         val safeName = config.wrapperName
             .ifBlank { "klee_wrapper" }
@@ -313,7 +371,7 @@ object VulkanWrapperBuilder {
                 put("name", config.wrapperName.ifBlank { "KLEE Vulkan Wrapper" })
                 put("description", descParts.joinToString(" · "))
                 put("author", "KLEE Wrapper Lab")
-                put("driverVersion", "Wrapper v1.5.1")
+                put("driverVersion", "Wrapper v1.5.2")
                 put("libraryName", WRAPPER_LIB_NAME)
                 put("vendor", config.spoofDeviceName.ifBlank { "KLEE Wrapper" })
                 put("minApi", 28)
@@ -322,6 +380,10 @@ object VulkanWrapperBuilder {
             ZipOutputStream(FileOutputStream(outZip)).use { zos ->
                 zos.putNextEntry(ZipEntry("meta.json"))
                 zos.write(metaJson.toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+
+                zos.putNextEntry(ZipEntry("klee_wrapper_config.json"))
+                zos.write(wrapperJson.toByteArray(Charsets.UTF_8))
                 zos.closeEntry()
 
                 zos.putNextEntry(ZipEntry(WRAPPER_LIB_NAME))
@@ -345,14 +407,16 @@ object VulkanWrapperBuilder {
                 importedDriver = imported,
                 downloadsHint = dlHint,
                 totalExtensionsAdded = allExtensions.size,
-                totalFeaturesAdded = config.selectedFeatures.size
+                totalFeaturesAdded = config.selectedFeatures.size,
+                elfVerified = true,
+                embeddedPayloadBytes = wrapperJson.toByteArray(Charsets.UTF_8).size
             )
         } finally {
             tempDir.deleteRecursively()
         }
     }
 
-    private fun patchWrapperSoBinary(soBytes: ByteArray, configJson: String): ByteArray {
+    private fun patchWrapperSoBinary(soBytes: ByteArray, configJson: String): Pair<ByteArray, Int> {
         val magicBytes = CONFIG_MAGIC.toByteArray(Charsets.US_ASCII)
         val payloadBytes = configJson.toByteArray(Charsets.UTF_8)
         val maxPayload = CONFIG_SLOT_SIZE - magicBytes.size - 1
@@ -367,12 +431,25 @@ object VulkanWrapperBuilder {
 
         val out = soBytes.copyOf()
         val payloadStart = idx + magicBytes.size
-        // Zero-fill the entire config slot payload area first
         for (i in 0 until (CONFIG_SLOT_SIZE - magicBytes.size)) {
             if (payloadStart + i < out.size) out[payloadStart + i] = 0
         }
         System.arraycopy(payloadBytes, 0, out, payloadStart, payloadBytes.size)
-        return out
+        return out to idx
+    }
+
+    private fun verifyPatchedElf(elfBytes: ByteArray, slotOffset: Int, expectedJson: String): Boolean {
+        if (elfBytes.size < 64) return false
+        if (elfBytes[0] != 0x7F.toByte() || elfBytes[1] != 'E'.code.toByte() ||
+            elfBytes[2] != 'L'.code.toByte() || elfBytes[3] != 'F'.code.toByte()
+        ) return false
+        val payloadStart = slotOffset + CONFIG_MAGIC.length
+        val expectedBytes = expectedJson.toByteArray(Charsets.UTF_8)
+        if (payloadStart + expectedBytes.size + 1 > elfBytes.size) return false
+        for (i in expectedBytes.indices) {
+            if (elfBytes[payloadStart + i] != expectedBytes[i]) return false
+        }
+        return elfBytes[payloadStart + expectedBytes.size] == 0.toByte()
     }
 
     private fun findZeroPaddedSlot(haystack: ByteArray, needle: ByteArray): Int {
@@ -381,7 +458,6 @@ object VulkanWrapperBuilder {
             for (j in needle.indices) {
                 if (haystack[i + j] != needle[j]) continue@outer
             }
-            // Confirm at least 128 zero bytes immediately follow the marker (proves it's the 32KB slot!)
             var allZero = true
             val start = i + needle.size
             for (k in 0 until 128) {
