@@ -125,10 +125,10 @@ object ApkPatcherEngine {
             patchedManifestSource.setMethod(Archive.DEFLATED)
             entryMap.add(patchedManifestSource)
 
-            // 3. Inject bootstrap.dex
+            // 3. Inject bootstrap.dex (replace existing KLEE bootstrap DEX slot if re-patching!)
             onProgress?.invoke("Injetando KLEE bootstrap.dex...")
             val bootstrapBytes = readResourceBytes(BOOTSTRAP_DEX_RESOURCE)
-            val nextDexName = findNextDexSlot(entryMap)
+            val nextDexName = findOrReplaceKleeDexSlot(entryMap)
             val dexSource = ByteInputSource(bootstrapBytes, nextDexName)
             dexSource.setMethod(Archive.DEFLATED)
             entryMap.add(dexSource)
@@ -165,6 +165,7 @@ object ApkPatcherEngine {
                 val cfgJson = JSONObject().apply {
                     put("mode", "CUSTOM")
                     put("embedded", true)
+                    put("builtAt", System.currentTimeMillis())
                     put("driverId", embeddedDriver.driverId)
                     put("driverLib", embeddedDriver.driverLibName)
                     put("driverTitle", embeddedDriver.driverTitle)
@@ -215,6 +216,51 @@ object ApkPatcherEngine {
         }
     }
 
+    data class InstalledEmbeddedStatus(
+        val driverId: String = "",
+        val driverTitle: String = "",
+        val envVars: Map<String, String> = emptyMap(),
+        val hasOrigSig: Boolean = false,
+        val builtAt: Long = 0L
+    )
+
+    fun readInstalledEmbeddedStatus(apkFile: File): InstalledEmbeddedStatus? {
+        if (!apkFile.isFile) return null
+        return runCatching {
+            ZipFile(apkFile).use { zip ->
+                val cfgEntry = zip.getEntry(EMBEDDED_CONFIG_PATH)
+                val sigEntry = zip.getEntry(OriginalSignatureExtractor.EMBEDDED_SIG_PATH)
+                if (cfgEntry == null && sigEntry == null) return@use null
+                var driverId = ""
+                var driverTitle = ""
+                var builtAt = 0L
+                val envMap = linkedMapOf<String, String>()
+                if (cfgEntry != null) {
+                    val raw = zip.getInputStream(cfgEntry).bufferedReader().use { it.readText() }
+                    val obj = JSONObject(raw)
+                    driverId = obj.optString("driverId", "")
+                    driverTitle = obj.optString("driverTitle", "")
+                    builtAt = obj.optLong("builtAt", 0L)
+                    val envObj = obj.optJSONObject("env")
+                    if (envObj != null) {
+                        val keys = envObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            if (k.isNotBlank()) envMap[k] = envObj.optString(k, "")
+                        }
+                    }
+                }
+                InstalledEmbeddedStatus(
+                    driverId = driverId,
+                    driverTitle = driverTitle,
+                    envVars = envMap,
+                    hasOrigSig = sigEntry != null,
+                    builtAt = builtAt
+                )
+            }
+        }.getOrNull()
+    }
+
     fun reSignSplitApk(
         inputSplitApk: File,
         outputSignedSplitApk: File,
@@ -258,6 +304,55 @@ object ApkPatcherEngine {
             writer.zipAligner = aligner
             writer.write()
         }
+    }
+
+    private const val KLEE_DEX_MARKER = "Ldev/klee/driverinjector/bootstrap/KleeVulkanAppComponentFactory;"
+
+    private fun findOrReplaceKleeDexSlot(entryMap: ZipEntryMap): String {
+        val markerBytes = KLEE_DEX_MARKER.toByteArray(Charsets.US_ASCII)
+        val dexEntries = entryMap.toList()
+            .filter { it.alias.matches(Regex("^classes\\d*\\.dex$")) }
+            .sortedBy { dexSlotNumber(it.alias) }
+
+        val kleeDexSlots = mutableListOf<String>()
+        for (src in dexEntries) {
+            val len = runCatching { src.length }.getOrDefault(0L)
+            if (len in 1..(256 * 1024)) {
+                val bytes = runCatching {
+                    ByteArrayOutputStream().use { bos ->
+                        src.write(bos)
+                        bos.toByteArray()
+                    }
+                }.getOrNull()
+                if (bytes != null && containsSubarray(bytes, markerBytes)) {
+                    kleeDexSlots.add(src.alias)
+                }
+            }
+        }
+
+        if (kleeDexSlots.isNotEmpty()) {
+            val primarySlot = kleeDexSlots.first()
+            // Remove all existing KLEE bootstrap DEX entries so ART never loads a stale copy
+            kleeDexSlots.forEach { entryMap.remove(it) }
+            return primarySlot
+        }
+        return findNextDexSlot(entryMap)
+    }
+
+    private fun dexSlotNumber(name: String): Int {
+        if (name == "classes.dex") return 1
+        return name.removePrefix("classes").removeSuffix(".dex").toIntOrNull() ?: Int.MAX_VALUE
+    }
+
+    private fun containsSubarray(haystack: ByteArray, needle: ByteArray): Boolean {
+        if (needle.isEmpty() || haystack.size < needle.size) return false
+        outer@ for (i in 0..(haystack.size - needle.size)) {
+            for (j in needle.indices) {
+                if (haystack[i + j] != needle[j]) continue@outer
+            }
+            return true
+        }
+        return false
     }
 
     private fun findNextDexSlot(entryMap: ZipEntryMap): String {

@@ -7,6 +7,7 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class InstallCallbackEvent(
     val id: Long = System.currentTimeMillis(),
@@ -15,6 +16,11 @@ data class InstallCallbackEvent(
     val success: Boolean,
     val message: String,
     val signatureConflict: Boolean = false
+)
+
+data class PendingInstallerConfirm(
+    val id: Long = System.currentTimeMillis(),
+    val intent: Intent
 )
 
 class InstallResultReceiver : BroadcastReceiver() {
@@ -34,8 +40,13 @@ class InstallResultReceiver : BroadcastReceiver() {
                     intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 }
                 if (confirmIntent != null) {
-                    confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    runCatching { context.startActivity(confirmIntent) }
+                    if (isMainActivityForeground.get()) {
+                        // Launch from foreground MainActivity to avoid Android 14/15/16 BAL restrictions
+                        _pendingConfirm.value = PendingInstallerConfirm(intent = confirmIntent)
+                    } else {
+                        confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { context.startActivity(confirmIntent) }
+                    }
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> {
@@ -87,11 +98,20 @@ class InstallResultReceiver : BroadcastReceiver() {
         const val ACTION_UNINSTALL_RESULT = "dev.klee.driverinjector.UNINSTALL_RESULT"
         const val EXTRA_TARGET_PKG = "target_pkg"
 
+        val isMainActivityForeground = AtomicBoolean(false)
+
         private val _events = MutableStateFlow<InstallCallbackEvent?>(null)
         val events = _events.asStateFlow()
 
+        private val _pendingConfirm = MutableStateFlow<PendingInstallerConfirm?>(null)
+        val pendingConfirm = _pendingConfirm.asStateFlow()
+
         fun clearEvent() {
             _events.value = null
+        }
+
+        fun clearPendingConfirm() {
+            _pendingConfirm.value = null
         }
     }
 }

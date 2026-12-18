@@ -340,9 +340,8 @@ public class KleeVulkanAppComponentFactory extends AppComponentFactory {
             tempDir.mkdirs();
             redirectDir.mkdirs();
 
-            // 1. Check Root-staged dynamic config first (overrides embedded driver if present)
-            String jsonText = null;
-            boolean fromEmbedded = false;
+            // 1. Read BOTH dynamic config (Root) and embedded config (No-Root APK) and choose the newest!
+            String dynamicJson = null;
             File configFile = new File(privateBase, "config.json");
             if (!configFile.exists() && !pkgName.isEmpty()) {
                 File tmpConfig = new File("/data/local/tmp/klee_adrenotools/" + pkgName + "/config.json");
@@ -351,17 +350,39 @@ public class KleeVulkanAppComponentFactory extends AppComponentFactory {
                 }
             }
             if (configFile.exists() && configFile.canRead()) {
-                jsonText = readFileText(configFile);
+                dynamicJson = readFileText(configFile);
             }
 
-            // 2. Fallback to No-Root embedded driver config inside the APK itself
-            if ((jsonText == null || jsonText.trim().isEmpty()) && !codeDir.isEmpty()) {
-                String embeddedJson = readEmbeddedAssetText(codeDir, EMBEDDED_CONFIG_ENTRY);
-                if (embeddedJson != null && !embeddedJson.trim().isEmpty()) {
+            String embeddedJson = !codeDir.isEmpty()
+                ? readEmbeddedAssetText(codeDir, EMBEDDED_CONFIG_ENTRY)
+                : null;
+
+            String jsonText = null;
+            boolean fromEmbedded = false;
+            if (embeddedJson != null && !embeddedJson.trim().isEmpty()) {
+                if (dynamicJson == null || dynamicJson.trim().isEmpty()) {
                     jsonText = embeddedJson;
                     fromEmbedded = true;
+                } else {
+                    long embBuiltAt = 0L;
+                    long dynStagedAt = 0L;
+                    try { embBuiltAt = new JSONObject(embeddedJson).optLong("builtAt", 0L); } catch (Throwable ignored) {}
+                    try { dynStagedAt = new JSONObject(dynamicJson).optLong("stagedAt", 0L); } catch (Throwable ignored) {}
+                    if (embBuiltAt >= dynStagedAt) {
+                        jsonText = embeddedJson;
+                        fromEmbedded = true;
+                        trace(traceFile, "No-Root embedded config newer than stale dynamic config (builtAt=" + embBuiltAt + " >= stagedAt=" + dynStagedAt + ")");
+                    } else {
+                        jsonText = dynamicJson;
+                        fromEmbedded = false;
+                    }
+                }
+                if (fromEmbedded) {
                     trace(traceFile, "No-Root Mode: loaded embedded driver config from APK");
                 }
+            } else if (dynamicJson != null && !dynamicJson.trim().isEmpty()) {
+                jsonText = dynamicJson;
+                fromEmbedded = false;
             }
 
             if (jsonText == null || jsonText.trim().isEmpty()) {
@@ -385,7 +406,7 @@ public class KleeVulkanAppComponentFactory extends AppComponentFactory {
 
             File targetDriverFile = new File(driverDir, driverLib);
 
-            // In No-Root mode (or if driver .so missing), extract embedded driver .so files from APK into app's own filesDir
+            // In No-Root mode, re-extract embedded driver .so files whenever the installed APK changes
             if (fromEmbedded && !codeDir.isEmpty()) {
                 extractEmbeddedDriversIfNeeded(codeDir, driverDir, traceFile);
             }
@@ -402,20 +423,20 @@ public class KleeVulkanAppComponentFactory extends AppComponentFactory {
             }
 
             // Apply custom Mesa / PanVK / Turnip environment variables BEFORE loading the Vulkan ICD!
+            int appliedEnvCount = 0;
             JSONObject envObj = cfg.optJSONObject("env");
             if (envObj != null && envObj.length() > 0) {
                 java.util.Iterator<String> keys = envObj.keys();
-                int envCount = 0;
                 while (keys.hasNext()) {
                     String k = keys.next();
                     if (k == null || k.trim().isEmpty()) continue;
                     String v = envObj.optString(k, "");
                     if (nativeSetEnv(k.trim(), v)) {
-                        envCount++;
+                        appliedEnvCount++;
                         trace(traceFile, "ENV applied: " + k.trim() + "=" + v);
                     }
                 }
-                trace(traceFile, "Applied " + envCount + " custom env var(s) prior to nativeInit");
+                trace(traceFile, "Applied " + appliedEnvCount + " custom env var(s) prior to nativeInit");
             }
 
             trace(traceFile, "libklee_vk_bridge.so loaded; invoking nativeInit...");
@@ -432,8 +453,10 @@ public class KleeVulkanAppComponentFactory extends AppComponentFactory {
 
             if (ok) {
                 sHookActive = true;
-                sActiveDriverTitle = driverTitle;
-                trace(traceFile, "KLEE AdrenoTools ACTIVE: " + driverTitle + " (" + driverLib + ")");
+                StringBuilder toastTitle = new StringBuilder(driverTitle);
+                if (appliedEnvCount > 0) toastTitle.append(" · ").append(appliedEnvCount).append(" env");
+                sActiveDriverTitle = toastTitle.toString();
+                trace(traceFile, "KLEE AdrenoTools ACTIVE: " + sActiveDriverTitle + " (" + driverLib + ")");
             } else {
                 trace(traceFile, "WARN: nativeInit returned false -> stock Vulkan fallback active");
             }
@@ -464,6 +487,23 @@ public class KleeVulkanAppComponentFactory extends AppComponentFactory {
 
     private static void extractEmbeddedDriversIfNeeded(String apkPath, File dstDir, File traceFile) {
         try (ZipFile zip = new ZipFile(apkPath)) {
+            File apkFile = new File(apkPath);
+            String apkStamp = apkPath + ":" + apkFile.lastModified() + ":" + apkFile.length();
+            File stampFile = new File(dstDir, ".apk_stamp");
+            String existingStamp = stampFile.exists() ? readFileText(stampFile) : null;
+            boolean forceRefresh = existingStamp == null || !apkStamp.equals(existingStamp.trim());
+
+            if (forceRefresh) {
+                File[] oldFiles = dstDir.listFiles();
+                if (oldFiles != null) {
+                    for (File old : oldFiles) {
+                        if (old.isFile() && old.getName().endsWith(".so")) {
+                            old.delete();
+                        }
+                    }
+                }
+            }
+
             byte[] buf = new byte[32768];
             Enumeration<? extends ZipEntry> entries = zip.entries();
             int extracted = 0;
@@ -477,7 +517,7 @@ public class KleeVulkanAppComponentFactory extends AppComponentFactory {
 
                 File dst = new File(dstDir, base);
                 long expectedSize = entry.getSize();
-                if (dst.exists() && expectedSize > 0 && dst.length() == expectedSize) {
+                if (!forceRefresh && dst.exists() && expectedSize > 0 && dst.length() == expectedSize) {
                     dst.setReadable(true, false);
                     dst.setExecutable(true, false);
                     continue;
@@ -494,8 +534,11 @@ public class KleeVulkanAppComponentFactory extends AppComponentFactory {
                 dst.setExecutable(true, false);
                 extracted++;
             }
-            if (extracted > 0) {
-                trace(traceFile, "Extracted " + extracted + " embedded driver .so file(s) to " + dstDir.getAbsolutePath());
+            if (forceRefresh || extracted > 0) {
+                try (FileOutputStream sf = new FileOutputStream(stampFile, false)) {
+                    sf.write(apkStamp.getBytes(StandardCharsets.UTF_8));
+                } catch (Throwable ignored) {}
+                trace(traceFile, "Extracted " + extracted + " embedded driver .so file(s) (refresh=" + forceRefresh + ") to " + dstDir.getAbsolutePath());
             }
         } catch (Throwable t) {
             trace(traceFile, "WARN: extractEmbeddedDriversIfNeeded failed: " + t.getMessage());

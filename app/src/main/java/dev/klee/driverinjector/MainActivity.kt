@@ -58,7 +58,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        InstallResultReceiver.isMainActivityForeground.set(true)
         resumeTick.intValue++
+    }
+
+    override fun onPause() {
+        super.onPause()
+        InstallResultReceiver.isMainActivityForeground.set(false)
     }
 }
 
@@ -66,6 +72,7 @@ private data class NavTab(val route: String, val label: String, val icon: ImageV
 
 @Composable
 private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
+    val activityContext = androidx.compose.ui.platform.LocalContext.current
     val systemStatus by vm.systemStatus.collectAsState()
     val forceNoRoot by vm.forceNoRootMode.collectAsState()
     val drivers by vm.drivers.collectAsState()
@@ -73,6 +80,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
     val installedApps by vm.installedApps.collectAsState()
     val patchedPackages by vm.patchedPackages.collectAsState()
     val installedRulePackages by vm.installedRulePackages.collectAsState()
+    val installedEmbeddedStatus by vm.installedEmbeddedStatus.collectAsState()
     val rootBackups by vm.rootBackupPackages.collectAsState()
     val noRootBundles by vm.noRootBundles.collectAsState()
     val externalPreview by vm.externalPreview.collectAsState()
@@ -85,6 +93,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
     val feedback by vm.feedback.collectAsState()
     val logs by vm.logs.collectAsState()
     val installEvent by vm.installEvents.collectAsState()
+    val pendingConfirm by InstallResultReceiver.pendingConfirm.collectAsState()
 
     var currentTab by remember { mutableStateOf("APPS") }
 
@@ -103,6 +112,14 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
         else -> InjectorColors.Vulkan
     }
 
+    LaunchedEffect(pendingConfirm?.id) {
+        val pending = pendingConfirm ?: return@LaunchedEffect
+        InstallResultReceiver.clearPendingConfirm()
+        runCatching {
+            activityContext.startActivity(pending.intent)
+        }
+    }
+
     LaunchedEffect(installEvent?.id) {
         installEvent?.let { vm.onInstallEventHandled(it) }
     }
@@ -116,7 +133,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
     LaunchedEffect(feedback?.id) {
         val cur = feedback
         if (cur != null && !cur.isError) {
-            delay(5500)
+            delay(6500)
             if (vm.feedback.value?.id == cur.id) vm.dismissFeedback()
         }
     }
@@ -190,6 +207,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                                 drivers = drivers,
                                 patchedPackages = patchedPackages,
                                 installedRulePackages = installedRulePackages,
+                                installedEmbeddedStatus = installedEmbeddedStatus,
                                 rootBackupPackages = rootBackups,
                                 noRootBundles = noRootBundles,
                                 externalPreview = externalPreview,

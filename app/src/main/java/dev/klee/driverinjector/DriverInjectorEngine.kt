@@ -198,6 +198,23 @@ object DriverInjectorEngine {
         return patched
     }
 
+    fun inspectInstalledEmbeddedConfigs(
+        context: Context,
+        packages: Collection<String>
+    ): Map<String, ApkPatcherEngine.InstalledEmbeddedStatus> {
+        val pm = context.packageManager
+        val out = linkedMapOf<String, ApkPatcherEngine.InstalledEmbeddedStatus>()
+        for (pkg in packages) {
+            runCatching {
+                val info = pm.getApplicationInfo(pkg, 0)
+                val src = info.sourceDir ?: return@runCatching
+                val st = ApkPatcherEngine.readInstalledEmbeddedStatus(File(src))
+                if (st != null) out[pkg] = st
+            }
+        }
+        return out
+    }
+
     fun hasRootBackup(packageName: String, shell: RootShell): Boolean {
         if (!shell.rootCheck() || !packageName.matches(PKG_REGEX)) return false
         return shell.runReadOnly("[ -f '$BACKUP_ROOT/$packageName/orig/base.apk' ] && echo YES").stdout.any { it.trim() == "YES" }
@@ -215,6 +232,7 @@ object DriverInjectorEngine {
         if (!shell.rootCheck()) error("Acesso root necessário.")
 
         val jsonObj = JSONObject().apply {
+            put("stagedAt", System.currentTimeMillis())
             if (driver != null) {
                 put("mode", "CUSTOM")
                 put("driverId", driver.id)
@@ -693,34 +711,66 @@ object DriverInjectorEngine {
 
     fun installApksViaPackageInstaller(context: Context, packageName: String, apkFiles: List<File>) {
         if (apkFiles.isEmpty()) error("Nenhum APK gerado para instalar.")
-        val installer = context.packageManager.packageInstaller
-        val totalBytes = apkFiles.sumOf { it.length() }
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-            setSize(totalBytes)
-            setAppPackageName(packageName)
+        val missing = apkFiles.firstOrNull { !it.exists() || it.length() <= 0L }
+        if (missing != null) error("Arquivo APK não encontrado (${missing.name}). Gere o APK novamente.")
+
+        if (!context.packageManager.canRequestPackageInstalls()) {
+            val permIntent = Intent(
+                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(permIntent) }
+            error("Ative 'Permitir desta fonte' (Instalar apps desconhecidos) para o KLEE Driver Injector e toque em '2. Instalar' novamente.")
         }
-        val sessionId = installer.createSession(params)
-        installer.openSession(sessionId).use { session ->
-            val buf = ByteArray(64 * 1024)
-            apkFiles.forEachIndexed { idx, file ->
-                session.openWrite("apk_$idx", 0, file.length()).use { out ->
-                    FileInputStream(file).use { input ->
-                        var n: Int
-                        while (input.read(buf).also { n = it } > 0) {
-                            out.write(buf, 0, n)
+
+        try {
+            val installer = context.packageManager.packageInstaller
+            val totalBytes = apkFiles.sumOf { it.length() }
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setSize(totalBytes)
+                setAppPackageName(packageName)
+            }
+            val sessionId = installer.createSession(params)
+            installer.openSession(sessionId).use { session ->
+                val buf = ByteArray(64 * 1024)
+                apkFiles.forEachIndexed { idx, file ->
+                    session.openWrite("apk_$idx", 0, file.length()).use { out ->
+                        FileInputStream(file).use { input ->
+                            var n: Int
+                            while (input.read(buf).also { n = it } > 0) {
+                                out.write(buf, 0, n)
+                            }
                         }
+                        session.fsync(out)
                     }
-                    session.fsync(out)
                 }
+                val callbackIntent = Intent(context, InstallResultReceiver::class.java).apply {
+                    action = InstallResultReceiver.ACTION_INSTALL_RESULT
+                    putExtra(InstallResultReceiver.EXTRA_TARGET_PKG, packageName)
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+                val pendingIntent = PendingIntent.getBroadcast(context, sessionId, callbackIntent, flags)
+                session.commit(pendingIntent.intentSender)
             }
-            val callbackIntent = Intent(context, InstallResultReceiver::class.java).apply {
-                action = InstallResultReceiver.ACTION_INSTALL_RESULT
-                putExtra(InstallResultReceiver.EXTRA_TARGET_PKG, packageName)
+        } catch (piErr: Throwable) {
+            // For single-APK installs, fall back to direct FileProvider ACTION_VIEW installer
+            if (apkFiles.size == 1) {
+                val apkUri = androidx.core.content.FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.fileprovider",
+                    apkFiles.first()
+                )
+                val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(apkUri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(viewIntent)
+            } else {
+                throw piErr
             }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-            val pendingIntent = PendingIntent.getBroadcast(context, sessionId, callbackIntent, flags)
-            session.commit(pendingIntent.intentSender)
         }
     }
 
@@ -1062,7 +1112,7 @@ object DriverInjectorEngine {
         lastVerification: VulkanVerificationResult?,
         logs: List<ActionLogEntry>
     ): String = buildString {
-        appendLine("=== KLEE Driver Injector v1.4.0 - Relatório de Diagnóstico ===")
+        appendLine("=== KLEE Driver Injector v1.4.1 - Relatório de Diagnóstico ===")
         appendLine("Dispositivo: ${status.deviceModel} (${status.hardwareSoc})")
         appendLine("Sistema: ${status.androidVersion}")
         appendLine("Modo: ${status.rootDetail}")
@@ -1112,7 +1162,7 @@ object DriverInjectorEngine {
         logs.forEach { l ->
             appendLine("[${if (l.isError) "ERR" else "OK "} ${l.timestamp}] ${l.action} => ${l.detail}")
         }
-        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.4.0 ===")
+        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.4.1 ===")
     }
 
     // ---------- Internal Privileged Install Helpers (Root & Shizuku) ----------

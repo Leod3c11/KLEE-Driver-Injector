@@ -57,6 +57,9 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     private val _installedRulePackages = MutableStateFlow<Set<String>>(emptySet())
     val installedRulePackages = _installedRulePackages.asStateFlow()
 
+    private val _installedEmbeddedStatus = MutableStateFlow<Map<String, dev.klee.driverinjector.patcher.ApkPatcherEngine.InstalledEmbeddedStatus>>(emptyMap())
+    val installedEmbeddedStatus = _installedEmbeddedStatus.asStateFlow()
+
     private val _rootBackupPackages = MutableStateFlow<Set<String>>(emptySet())
     val rootBackupPackages = _rootBackupPackages.asStateFlow()
 
@@ -204,12 +207,16 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
 
     private suspend fun refreshPatchedStatesInternal(ctx: Context) {
         val pkgs = _rules.value.map { it.packageName }
-        val (installed, patched) = withContext(Dispatchers.IO) {
-            DriverInjectorEngine.detectInstalledPackages(ctx, pkgs) to
-                DriverInjectorEngine.detectPatchedPackages(ctx, pkgs, shell)
+        val (installed, patched, embedded) = withContext(Dispatchers.IO) {
+            Triple(
+                DriverInjectorEngine.detectInstalledPackages(ctx, pkgs),
+                DriverInjectorEngine.detectPatchedPackages(ctx, pkgs, shell),
+                DriverInjectorEngine.inspectInstalledEmbeddedConfigs(ctx, pkgs)
+            )
         }
         _installedRulePackages.value = installed
         _patchedPackages.value = patched
+        _installedEmbeddedStatus.value = embedded
         if (shell.rootCheck()) {
             val backups = withContext(Dispatchers.IO) {
                 pkgs.filter { DriverInjectorEngine.hasRootBackup(it, shell) }.toSet()
@@ -314,7 +321,14 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         recordLog("Salvar Regra (${rule.appLabel})", "driver=${rule.vulkanDriverId}, angle=${rule.forceVulkanAngle}$envSummary | $angleNote", false)
         detectGraphicsApiForPackage(rule.packageName)
         refreshPatchedStates()
-        showInfo("Regra salva para ${rule.appLabel}!")
+        if (isEffectiveRootMode()) {
+            showInfo("Regra salva para ${rule.appLabel}!")
+        } else {
+            val angleTip = if (rule.forceVulkanAngle && !_systemStatus.value.hasShizuku) {
+                " (ANGLE sem Root/Shizuku requer tocar em 'ADB ANGLE'.)"
+            } else ""
+            showInfo("Regra salva! No Modo Sem Root, toque em 'Gerar APK' e depois em 'Instalar' para aplicar no app.$angleTip")
+        }
     }
 
     fun deleteRule(packageName: String) = runTask {

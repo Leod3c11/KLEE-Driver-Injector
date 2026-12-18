@@ -74,6 +74,7 @@ fun AppsScreen(
     drivers: List<VulkanDriverPackage>,
     patchedPackages: Set<String>,
     installedRulePackages: Set<String>,
+    installedEmbeddedStatus: Map<String, dev.klee.driverinjector.patcher.ApkPatcherEngine.InstalledEmbeddedStatus>,
     rootBackupPackages: Set<String>,
     noRootBundles: Map<String, NoRootPatchedBundle>,
     externalPreview: ExternalArchivePreview?,
@@ -145,7 +146,7 @@ fun AppsScreen(
         SectionHeader(
             title = "KLEE Injector",
             subtitle = "PanVK · Turnip · Sem Zygisk",
-            badge = "v1.4",
+            badge = "v1.4.1",
             icon = Icons.Rounded.Memory,
             iconAccent = modeAccent
         )
@@ -474,8 +475,17 @@ fun AppsScreen(
                 val hasBackup = rootBackupPackages.contains(rule.packageName)
                 val bundle = noRootBundles[rule.packageName]
                 val api = appGraphicsApis[rule.packageName]
+                val installedEmb = installedEmbeddedStatus[rule.packageName]
+                val needsNoRootRebuild = !effectiveRoot && driverDisplay != null && (
+                    !isPatched ||
+                        installedEmb == null ||
+                        installedEmb.driverId != rule.vulkanDriverId ||
+                        installedEmb.envVars != rule.envVars ||
+                        (rule.preserveOriginalSignature && !installedEmb.hasOrigSig && rule.originalSigBase64.isNotBlank())
+                    )
 
                 val cardAccent = when {
+                    needsNoRootRebuild && isPatched -> InjectorColors.Warning.copy(alpha = 0.58f)
                     isPatched -> InjectorColors.Success.copy(alpha = 0.52f)
                     driverDisplay != null -> InjectorColors.Vulkan.copy(alpha = 0.42f)
                     else -> InjectorColors.Border
@@ -484,7 +494,11 @@ fun AppsScreen(
                 InjectorCard(
                     modifier = Modifier.fillMaxWidth(),
                     accentBorder = cardAccent,
-                    accentGlow = if (isPatched) InjectorColors.Success else null
+                    accentGlow = when {
+                        needsNoRootRebuild && isPatched -> InjectorColors.Warning
+                        isPatched -> InjectorColors.Success
+                        else -> null
+                    }
                 ) {
                     // Top Row: Real App Icon + Title + Package + Compact Edit/Delete
                     Row(
@@ -496,7 +510,11 @@ fun AppsScreen(
                             packageName = rule.packageName,
                             appLabel = rule.appLabel,
                             size = 48.dp,
-                            statusDotColor = if (isPatched) InjectorColors.Success else null
+                            statusDotColor = when {
+                                needsNoRootRebuild && isPatched -> InjectorColors.Warning
+                                isPatched -> InjectorColors.Success
+                                else -> null
+                            }
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
@@ -547,7 +565,11 @@ fun AppsScreen(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (isPatched) StatusPill("Injetado", InjectorColors.Success, leadingDot = true)
+                        if (isPatched && !needsNoRootRebuild) {
+                            StatusPill("Injetado", InjectorColors.Success, leadingDot = true)
+                        } else if (isPatched && needsNoRootRebuild) {
+                            StatusPill("⚠ Mudanças pendentes", InjectorColors.Warning, leadingDot = true)
+                        }
                         driverDisplay?.let { StatusPill(it, InjectorColors.Vulkan) }
                         if (api != null) {
                             val label = when (api.kind) {
@@ -646,8 +668,19 @@ fun AppsScreen(
                         }
                     } else {
                         // Shizuku / No-Root Mode Actions
+                        if (isPatched && needsNoRootRebuild && bundle == null) {
+                            Text(
+                                "⚠ Você alterou o driver, variáveis ou assinatura. Gere e instale o APK abaixo para aplicar no app.",
+                                color = InjectorColors.Warning,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        }
                         GradientActionButton(
-                            text = if (driverDisplay == null) "Selecione um driver .zip (lápis)" else "Gerar APK com Driver Embutido",
+                            text = when {
+                                driverDisplay == null -> "Selecione um driver .zip (lápis)"
+                                isPatched && needsNoRootRebuild -> "Gerar APK Atualizado (Aplicar Mudanças)"
+                                else -> "Gerar APK com Driver Embutido"
+                            },
                             icon = Icons.Rounded.Build,
                             brush = InjectorColors.VulkanGradient,
                             contentColor = Color.White,
