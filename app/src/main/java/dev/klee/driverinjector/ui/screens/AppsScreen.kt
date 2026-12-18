@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FileOpen
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -52,6 +54,9 @@ import dev.klee.driverinjector.MesaEnvPresets
 import dev.klee.driverinjector.NoRootPatchedBundle
 import dev.klee.driverinjector.VulkanDriverPackage
 import dev.klee.driverinjector.VulkanVerificationResult
+import dev.klee.driverinjector.ui.components.AppIconAvatar
+import dev.klee.driverinjector.ui.components.GradientActionButton
+import dev.klee.driverinjector.ui.components.HeroStatTile
 import dev.klee.driverinjector.ui.components.InjectorCard
 import dev.klee.driverinjector.ui.components.SectionHeader
 import dev.klee.driverinjector.ui.components.SelectorBox
@@ -95,7 +100,7 @@ fun AppsScreen(
     onCopyAdbAngle: (String, Boolean) -> Unit,
     onInspectExternalArchive: (Uri) -> Unit,
     onDismissExternalPreview: () -> Unit,
-    onPatchExternalArchive: (ExternalArchivePreview, String, Map<String, String>, Boolean) -> Unit,
+    onPatchExternalArchive: (ExternalArchivePreview, String, Map<String, String>, Boolean, Boolean) -> Unit,
     onInstallExternalBundle: () -> Unit,
     onDismissExternalBundle: () -> Unit
 ) {
@@ -114,65 +119,76 @@ fun AppsScreen(
         if (uri != null) onInspectExternalArchive(uri)
     }
 
+    val modeAccent = when {
+        effectiveRoot -> InjectorColors.Success
+        effectiveShizuku -> InjectorColors.Angle
+        else -> InjectorColors.Vulkan
+    }
+    val modeTitle = when {
+        effectiveRoot -> "Modo Root · 1-Toque"
+        effectiveShizuku -> "Modo Shizuku · Power"
+        else -> "Modo Sem Root · Universal"
+    }
+    val modeBadge = when {
+        effectiveRoot -> "ROOT"
+        effectiveShizuku -> "SHIZUKU"
+        else -> "NO-ROOT"
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         SectionHeader(
-            title = "KLEE Driver Injector",
-            subtitle = "Injeção de drivers Vulkan (PanVK / Turnip) · Sem Zygisk",
-            trailing = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
-                        onClick = { externalArchiveLauncher.launch(arrayOf("*/*")) },
-                        enabled = !busy,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(".APK/.XAPK", style = MaterialTheme.typography.labelMedium)
-                    }
-                    FilledTonalButton(
-                        onClick = {
-                            if (installedApps.isEmpty()) onLoadApps()
-                            showPicker = true
-                        },
-                        enabled = !busy,
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("App", style = MaterialTheme.typography.labelMedium)
-                    }
-                }
-            }
+            title = "KLEE Injector",
+            subtitle = "PanVK · Turnip · Sem Zygisk",
+            badge = "v1.4",
+            icon = Icons.Rounded.Memory,
+            iconAccent = modeAccent
         )
 
-        // Hybrid Mode Status Card (Root / Shizuku / No-Root)
-        val modeAccent = when {
-            effectiveRoot -> InjectorColors.Success
-            effectiveShizuku -> InjectorColors.Angle
-            else -> InjectorColors.Primary
-        }
-        val modeTitle = when {
-            effectiveRoot -> "Modo Root (Automático)"
-            effectiveShizuku -> "Modo Shizuku (Sem Root · Power)"
-            else -> "Modo Sem Root (Universal)"
-        }
-        val modeBadge = when {
-            effectiveRoot -> "ROOT"
-            effectiveShizuku -> "SHIZUKU"
-            else -> "NO-ROOT"
+        // Quick Action Bar (+ App / .APK .XAPK)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            GradientActionButton(
+                text = "Adicionar App",
+                icon = Icons.Rounded.Add,
+                brush = InjectorColors.PrimaryGradient,
+                contentColor = Color.White,
+                enabled = !busy,
+                onClick = {
+                    if (installedApps.isEmpty()) onLoadApps()
+                    showPicker = true
+                },
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedButton(
+                onClick = { externalArchiveLauncher.launch(arrayOf("*/*")) },
+                enabled = !busy,
+                modifier = Modifier.height(42.dp),
+                shape = RoundedCornerShape(13.dp),
+                border = ButtonDefaults.outlinedButtonBorder(enabled = !busy).copy(
+                    brush = androidx.compose.ui.graphics.SolidColor(InjectorColors.Vulkan.copy(alpha = 0.55f))
+                ),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = InjectorColors.Vulkan),
+                contentPadding = PaddingValues(horizontal = 14.dp)
+            ) {
+                Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(".APK / .XAPK", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+            }
         }
 
+        // Hero Mode & Live Telemetry Card
         InjectorCard(
             modifier = Modifier.fillMaxWidth(),
-            accentBorder = modeAccent.copy(alpha = 0.5f)
+            accentBorder = modeAccent.copy(alpha = 0.52f),
+            accentGlow = modeAccent
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -181,49 +197,66 @@ fun AppsScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(modeAccent.copy(alpha = 0.16f)),
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(modeAccent.copy(alpha = 0.16f))
+                            .border(1.dp, modeAccent.copy(alpha = 0.36f), RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             if (effectiveShizuku) Icons.Rounded.Bolt else Icons.Rounded.Security,
                             contentDescription = null,
-                            tint = modeAccent
+                            tint = modeAccent,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-                    Column {
-                        Text(
-                            modeTitle,
-                            color = InjectorColors.TextPrimary,
-                            style = MaterialTheme.typography.titleSmall
-                        )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(modeTitle, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                         Text(
                             if (effectiveRoot || effectiveShizuku) systemStatus.rootDetail
                             else if (systemStatus.shizukuAlive && !systemStatus.shizukuGranted) systemStatus.rootDetail
-                            else "Embute o driver .zip no APK e instala via Android PackageInstaller",
+                            else "Embute driver .zip + assinatura original no APK",
                             color = InjectorColors.TextSecondary,
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                StatusPill(modeBadge, modeAccent)
+                StatusPill(modeBadge, modeAccent, leadingDot = true)
+            }
+
+            // Telemetry Stat Strip
+            val injectedCount = remember(rules, patchedPackages) {
+                rules.count { patchedPackages.contains(it.packageName) }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HeroStatTile("Apps", "${rules.size}", InjectorColors.TextPrimary, Modifier.weight(1f))
+                HeroStatTile("Injetados", "$injectedCount", InjectorColors.Success, Modifier.weight(1f))
+                HeroStatTile("Drivers", "${drivers.size}", InjectorColors.Vulkan, Modifier.weight(1f))
             }
 
             if (systemStatus.hasRoot) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(InjectorColors.Surface.copy(alpha = 0.7f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        "Usar Modo Sem Root (exportar APK com driver embutido)",
-                        color = InjectorColors.TextMuted,
+                        "Exportar APK Sem Root (com driver embutido)",
+                        color = InjectorColors.TextSecondary,
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.weight(1f).padding(end = 8.dp)
                     )
@@ -237,10 +270,10 @@ fun AppsScreen(
                 ) {
                     Text(
                         when {
-                            effectiveShizuku -> "Shizuku pronto: instale APKs, aplique ANGLE e verifique logcat sem PC."
+                            effectiveShizuku -> "Instalação silenciosa, ANGLE e logcat prontos."
                             systemStatus.shizukuAlive && !systemStatus.shizukuGranted ->
-                                "Shizuku em execução! Toque em Autorizar para ativar ANGLE e instalação 1-toque."
-                            else -> "Usa KernelSU/Magisk ou Shizuku? Ative o serviço e toque em Revalidar."
+                                "Shizuku ativo! Toque em Autorizar para modo 1-toque."
+                            else -> "KernelSU, Magisk ou Shizuku? Revalide abaixo."
                         },
                         color = InjectorColors.TextMuted,
                         style = MaterialTheme.typography.labelSmall,
@@ -254,13 +287,13 @@ fun AppsScreen(
                                 shape = RoundedCornerShape(10.dp),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = InjectorColors.Angle.copy(alpha = 0.20f),
+                                    containerColor = InjectorColors.Angle.copy(alpha = 0.22f),
                                     contentColor = InjectorColors.Angle
                                 )
                             ) {
                                 Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(15.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Autorizar", style = MaterialTheme.typography.labelMedium)
+                                Text("Autorizar", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                             }
                         }
                         OutlinedButton(
@@ -281,13 +314,14 @@ fun AppsScreen(
         if (progressText != null) {
             InjectorCard(
                 modifier = Modifier.fillMaxWidth(),
-                accentBorder = InjectorColors.Vulkan.copy(alpha = 0.7f)
+                accentBorder = InjectorColors.Vulkan.copy(alpha = 0.72f),
+                accentGlow = InjectorColors.Vulkan
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(13.dp)
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp, color = InjectorColors.Vulkan)
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.5.dp, color = InjectorColors.Vulkan)
                     Column {
                         Text("Processando APK...", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                         Text(progressText, color = InjectorColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
@@ -305,24 +339,31 @@ fun AppsScreen(
 
             InjectorCard(
                 modifier = Modifier.fillMaxWidth(),
-                accentBorder = InjectorColors.Success.copy(alpha = 0.65f)
+                accentBorder = InjectorColors.Success.copy(alpha = 0.65f),
+                accentGlow = InjectorColors.Success
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    AppIconAvatar(
+                        packageName = externalBundle.packageName,
+                        appLabel = externalBundle.appLabel,
+                        size = 44.dp,
+                        statusDotColor = InjectorColors.Success
+                    )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            "APK Externo Pronto: ${externalBundle.appLabel}",
+                            externalBundle.appLabel,
                             color = InjectorColors.TextPrimary,
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            externalBundle.packageName,
-                            color = InjectorColors.TextMuted,
+                            "APK Externo Pronto · ${externalBundle.downloadsHint}",
+                            color = InjectorColors.SuccessBright,
                             style = MaterialTheme.typography.labelSmall,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -339,96 +380,47 @@ fun AppsScreen(
                 ) {
                     StatusPill("${externalBundle.apkFiles.size} APK(s)", InjectorColors.Success)
                     StatusPill("VK: ${externalBundle.driverTitle}", InjectorColors.Vulkan)
-                    if (externalBundle.envCount > 0) {
-                        StatusPill("ENV: ${externalBundle.envCount}", InjectorColors.Primary)
-                    }
+                    if (externalBundle.originalSignature != null) StatusPill("SIG Original ✓", InjectorColors.Primary)
+                    if (externalBundle.envCount > 0) StatusPill("ENV: ${externalBundle.envCount}", InjectorColors.Angle)
                 }
-
-                Text(
-                    "Exportado em ${externalBundle.downloadsHint}",
-                    color = InjectorColors.TextSecondary,
-                    style = MaterialTheme.typography.bodySmall
-                )
 
                 if (externalBundle.hasObbNotice) {
                     Text(
-                        "⚠ Este .xapk contém arquivos OBB/dados extras. Copie a pasta OBB para Android/obb/${externalBundle.packageName}/ após instalar.",
+                        "⚠ Este .xapk possui OBB. Copie os arquivos OBB para Android/obb/${externalBundle.packageName}/ após instalar.",
                         color = InjectorColors.Warning,
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
 
-                if (canPrivilegedInstall) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (extNeedsUninstallFirst) {
-                            OutlinedButton(
-                                onClick = { onUninstallOriginal(externalBundle.packageName) },
-                                enabled = !busy,
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text("Desinstalar", maxLines = 1)
-                            }
-                        }
-                        Button(
-                            onClick = onInstallExternalBundle,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (extNeedsUninstallFirst) {
+                        OutlinedButton(
+                            onClick = { onUninstallOriginal(externalBundle.packageName) },
                             enabled = !busy,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = InjectorColors.Success,
-                                contentColor = Color.Black
-                            )
+                            modifier = Modifier.height(42.dp),
+                            shape = RoundedCornerShape(12.dp)
                         ) {
-                            Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                "Instalar (${if (effectiveRoot) "Root" else "Shizuku"} · 1 Toque)",
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
+                            Text(if (canPrivilegedInstall) "Desinstalar" else "1. Desinstalar", maxLines = 1)
                         }
                     }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (extNeedsUninstallFirst) {
-                            Button(
-                                onClick = { onUninstallOriginal(externalBundle.packageName) },
-                                enabled = !busy,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = InjectorColors.Warning,
-                                    contentColor = Color.Black
-                                )
-                            ) {
-                                Text("1. Desinstalar", fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            }
-                        }
-                        Button(
-                            onClick = onInstallExternalBundle,
-                            enabled = !busy,
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = InjectorColors.Success,
-                                contentColor = Color.Black
-                            )
-                        ) {
-                            Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                if (extNeedsUninstallFirst) "2. Instalar" else "Instalar APK",
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1
-                            )
-                        }
-                    }
+                    GradientActionButton(
+                        text = if (canPrivilegedInstall) {
+                            "Instalar (${if (effectiveRoot) "Root" else "Shizuku"} · 1 Toque)"
+                        } else if (extNeedsUninstallFirst) {
+                            "2. Instalar APK"
+                        } else {
+                            "Instalar APK"
+                        },
+                        icon = Icons.Rounded.DownloadDone,
+                        brush = InjectorColors.SuccessGradient,
+                        contentColor = Color.White,
+                        enabled = !busy,
+                        onClick = onInstallExternalBundle,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }
@@ -437,17 +429,38 @@ fun AppsScreen(
             VerificationCard(lastVerification)
         }
 
-        Text("Apps Configurados (${rules.size})", color = InjectorColors.TextSecondary, style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "Meus Apps & Jogos",
+                color = InjectorColors.TextSecondary,
+                style = MaterialTheme.typography.labelLarge
+            )
+            StatusPill("${rules.size} configurado(s)", InjectorColors.Primary)
+        }
 
         if (rules.isEmpty()) {
             InjectorCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.Apps, contentDescription = null, tint = InjectorColors.Primary)
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(InjectorColors.Primary.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Apps, contentDescription = null, tint = InjectorColors.Primary, modifier = Modifier.size(26.dp))
+                    }
+                    Text("Nenhum app configurado", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "Nenhum app adicionado ainda. Importe um driver .zip na aba Drivers e toque em \"+ App\" (app instalado) ou \".APK/.XAPK\" (arquivo do armazenamento).",
+                        "Importe um driver Vulkan .zip na aba Drivers e toque em \"Adicionar App\" ou \".APK / .XAPK\" acima para começar.",
                         color = InjectorColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -462,87 +475,124 @@ fun AppsScreen(
                 val bundle = noRootBundles[rule.packageName]
                 val api = appGraphicsApis[rule.packageName]
 
+                val cardAccent = when {
+                    isPatched -> InjectorColors.Success.copy(alpha = 0.52f)
+                    driverDisplay != null -> InjectorColors.Vulkan.copy(alpha = 0.42f)
+                    else -> InjectorColors.Border
+                }
+
                 InjectorCard(
                     modifier = Modifier.fillMaxWidth(),
-                    accentBorder = when {
-                        isPatched -> InjectorColors.Success.copy(alpha = 0.55f)
-                        driverDisplay != null -> InjectorColors.Vulkan.copy(alpha = 0.4f)
-                        else -> InjectorColors.Border
-                    }
+                    accentBorder = cardAccent,
+                    accentGlow = if (isPatched) InjectorColors.Success else null
                 ) {
+                    // Top Row: Real App Icon + Title + Package + Compact Edit/Delete
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        AppIconAvatar(
+                            packageName = rule.packageName,
+                            appLabel = rule.appLabel,
+                            size = 48.dp,
+                            statusDotColor = if (isPatched) InjectorColors.Success else null
+                        )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(rule.appLabel, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(rule.packageName, color = InjectorColors.TextMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                rule.appLabel,
+                                color = InjectorColors.TextPrimary,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                rule.packageName,
+                                color = InjectorColors.TextMuted,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                             if (api != null) {
-                                Text(api.detail, color = apiColor(api.kind), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    api.detail,
+                                    color = apiColor(api.kind),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
-                        Row {
-                            IconButton(onClick = {
-                                editingIsNew = false
-                                editingRule = rule
-                            }) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            IconButton(
+                                onClick = {
+                                    editingIsNew = false
+                                    editingRule = rule
+                                },
+                                modifier = Modifier.size(34.dp)
+                            ) {
                                 Icon(Icons.Rounded.Edit, contentDescription = "Editar", tint = InjectorColors.Primary, modifier = Modifier.size(18.dp))
                             }
-                            IconButton(onClick = { onDeleteRule(rule.packageName) }) {
+                            IconButton(
+                                onClick = { onDeleteRule(rule.packageName) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remover", tint = InjectorColors.Danger, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
 
+                    // Status Pills Strip
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        if (isPatched) StatusPill("Injetado ✓", InjectorColors.Success)
+                        if (isPatched) StatusPill("Injetado", InjectorColors.Success, leadingDot = true)
+                        driverDisplay?.let { StatusPill(it, InjectorColors.Vulkan) }
                         if (api != null) {
                             val label = when (api.kind) {
-                                GraphicsApiKind.VULKAN_NATIVE -> "API: Vulkan${if (api.runtimeConfirmed) " ✓" else ""}"
-                                GraphicsApiKind.OPENGL_ES -> "API: OpenGL ES${if (api.runtimeConfirmed) " ✓" else ""}"
-                                GraphicsApiKind.HYBRID -> "API: Vulkan / GLES"
-                                GraphicsApiKind.UNKNOWN -> "API: Java / UI"
+                                GraphicsApiKind.VULKAN_NATIVE -> "Vulkan${if (api.runtimeConfirmed) " ✓" else ""}"
+                                GraphicsApiKind.OPENGL_ES -> "OpenGL ES${if (api.runtimeConfirmed) " ✓" else ""}"
+                                GraphicsApiKind.HYBRID -> "Vulkan / GLES"
+                                GraphicsApiKind.UNKNOWN -> "Java / UI"
                             }
                             StatusPill(label, apiColor(api.kind))
                             if (api.antiTamperWarning != null) StatusPill("⚠ Anti-Tamper", InjectorColors.Warning)
                         }
-                        driverDisplay?.let { StatusPill("VK: $it", InjectorColors.Vulkan) }
-                        if (rule.forceVulkanAngle) StatusPill("ANGLE ON", InjectorColors.Angle)
-                        if (rule.envVars.isNotEmpty()) StatusPill("ENV: ${rule.envVars.size}", InjectorColors.Primary)
+                        if (rule.forceVulkanAngle) StatusPill("ANGLE", InjectorColors.Angle)
+                        if (rule.preserveOriginalSignature) {
+                            StatusPill(
+                                if (rule.originalSigSha256.isNotBlank()) "SIG Salva ✓" else "SIG Spoof",
+                                InjectorColors.SuccessBright
+                            )
+                        }
+                        if (rule.envVars.isNotEmpty()) StatusPill("ENV · ${rule.envVars.size}", InjectorColors.Primary)
                     }
 
                     if (effectiveRoot) {
-                        // Root Mode Actions: 1-tap Launch + Verify + Inject/Update/Restore
+                        // Root Mode Actions
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Button(
-                                onClick = { onLaunchApp(rule) },
+                            GradientActionButton(
+                                text = if (isPatched) "Lançar" else "Abrir",
+                                icon = Icons.Rounded.PlayArrow,
+                                brush = if (isPatched && driverDisplay != null) InjectorColors.SuccessGradient else InjectorColors.PrimaryGradient,
+                                contentColor = Color.White,
                                 enabled = !busy,
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isPatched && driverDisplay != null) InjectorColors.Success else InjectorColors.Primary,
-                                    contentColor = Color.Black
-                                )
-                            ) {
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(if (isPatched) "Lançar" else "Abrir", fontWeight = FontWeight.SemiBold)
-                            }
+                                onClick = { onLaunchApp(rule) },
+                                modifier = Modifier.weight(1f)
+                            )
                             OutlinedButton(
                                 onClick = { onVerifyNow(rule) },
                                 enabled = !busy,
-                                shape = RoundedCornerShape(10.dp)
+                                modifier = Modifier.height(42.dp),
+                                shape = RoundedCornerShape(13.dp)
                             ) {
                                 Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(17.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("Verificar")
+                                Spacer(Modifier.width(5.dp))
+                                Text("Verificar", style = MaterialTheme.typography.labelLarge)
                             }
                         }
 
@@ -550,8 +600,8 @@ fun AppsScreen(
                             FilledTonalButton(
                                 onClick = { confirmInjectRule = rule },
                                 enabled = !busy,
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth().height(40.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.filledTonalButtonColors(
                                     containerColor = InjectorColors.Vulkan.copy(alpha = 0.16f),
                                     contentColor = InjectorColors.Vulkan
@@ -569,158 +619,146 @@ fun AppsScreen(
                                 FilledTonalButton(
                                     onClick = { confirmInjectRule = rule },
                                     enabled = !busy,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f).height(38.dp),
+                                    shape = RoundedCornerShape(11.dp),
                                     colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = InjectorColors.Vulkan.copy(alpha = 0.16f),
+                                        containerColor = InjectorColors.Vulkan.copy(alpha = 0.14f),
                                         contentColor = InjectorColors.Vulkan
                                     )
                                 ) {
-                                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Atualizar", maxLines = 1)
+                                    Text("Atualizar Patch", maxLines = 1, style = MaterialTheme.typography.labelMedium)
                                 }
                                 if (hasBackup) {
                                     OutlinedButton(
                                         onClick = { confirmRestoreRule = rule },
                                         enabled = !busy,
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(10.dp)
+                                        modifier = Modifier.weight(1f).height(38.dp),
+                                        shape = RoundedCornerShape(11.dp)
                                     ) {
-                                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(15.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Restaurar", maxLines = 1)
+                                        Text("Restaurar", maxLines = 1, style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
                             }
                         }
                     } else {
-                        // Shizuku / No-Root Mode Actions: Build Embedded APK -> Install (1-tap Shizuku or 2-step PackageInstaller)
-                        Button(
-                            onClick = { confirmInjectRule = rule },
+                        // Shizuku / No-Root Mode Actions
+                        GradientActionButton(
+                            text = if (driverDisplay == null) "Selecione um driver .zip (lápis)" else "Gerar APK com Driver Embutido",
+                            icon = Icons.Rounded.Build,
+                            brush = InjectorColors.VulkanGradient,
+                            contentColor = Color.White,
                             enabled = !busy && driverDisplay != null,
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = InjectorColors.Vulkan, contentColor = Color.White)
-                        ) {
-                            Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(17.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                if (driverDisplay == null) "Selecione um driver .zip (lápis)"
-                                else "Gerar APK com Driver Embutido",
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                            onClick = { confirmInjectRule = rule },
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
                         if (bundle != null) {
                             val isCurrentlyInstalled = installedRulePackages.contains(rule.packageName)
                             val needsUninstallFirst = isCurrentlyInstalled && !isPatched
                             val envInfo = if (bundle.envCount > 0) " · ${bundle.envCount} env" else ""
-                            Text(
-                                "APK pronto (${bundle.apkFiles.size} arquivo(s) · ${bundle.driverTitle}$envInfo) em ${bundle.downloadsHint}",
-                                color = InjectorColors.Success,
-                                style = MaterialTheme.typography.labelSmall
-                            )
+                            val sigInfo = if (bundle.originalSignature != null) " · SIG ✓" else ""
 
-                            if (effectiveShizuku) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(InjectorColors.Surface)
+                                    .border(1.dp, InjectorColors.Success.copy(alpha = 0.32f), RoundedCornerShape(13.dp))
+                                    .padding(11.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
                                 Text(
-                                    if (needsUninstallFirst) {
-                                        "⚡ Shizuku ativo: se o original tiver assinatura diferente, desinstale antes ou tente instalar direto."
-                                    } else {
-                                        "⚡ Shizuku ativo: instalação silenciosa de todos os splits em 1 toque."
-                                    },
-                                    color = if (needsUninstallFirst) InjectorColors.Warning else InjectorColors.Angle,
+                                    "APK pronto (${bundle.apkFiles.size} arq. · ${bundle.driverTitle}$envInfo$sigInfo) em ${bundle.downloadsHint}",
+                                    color = InjectorColors.SuccessBright,
                                     style = MaterialTheme.typography.labelSmall
                                 )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (needsUninstallFirst) {
-                                        OutlinedButton(
-                                            onClick = { onUninstallOriginal(rule.packageName) },
-                                            enabled = !busy,
-                                            shape = RoundedCornerShape(10.dp)
-                                        ) {
-                                            Text("Desinstalar", maxLines = 1)
-                                        }
-                                    }
-                                    Button(
-                                        onClick = { onInstallNoRootApk(rule.packageName) },
-                                        enabled = !busy,
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(10.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = InjectorColors.Success,
-                                            contentColor = Color.Black
-                                        )
+
+                                if (effectiveShizuku) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Instalar (Shizuku · 1 Toque)", fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                    }
-                                }
-                            } else {
-                                Text(
-                                    when {
-                                        needsUninstallFirst -> "⚠ Passo 1 obrigatório: desinstale o app original antes de instalar (assinatura diferente)."
-                                        isPatched -> "✓ App já usa assinatura KLEE — pode tocar direto em '2. Instalar' para atualizar o driver."
-                                        else -> "✓ Original removido! Agora toque em '2. Instalar' para instalar o APK com driver."
-                                    },
-                                    color = if (needsUninstallFirst) InjectorColors.Warning else InjectorColors.Success,
-                                    style = MaterialTheme.typography.labelSmall
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (needsUninstallFirst) {
-                                        Button(
-                                            onClick = { onUninstallOriginal(rule.packageName) },
-                                            enabled = !busy,
-                                            modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = InjectorColors.Warning,
-                                                contentColor = Color.Black
-                                            )
-                                        ) {
-                                            Text("1. Desinstalar", fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                        }
-                                        OutlinedButton(
-                                            onClick = { onInstallNoRootApk(rule.packageName) },
-                                            enabled = !busy,
-                                            modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(10.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("2. Instalar", maxLines = 1)
-                                        }
-                                    } else {
-                                        if (isCurrentlyInstalled) {
+                                        if (needsUninstallFirst) {
                                             OutlinedButton(
                                                 onClick = { onUninstallOriginal(rule.packageName) },
                                                 enabled = !busy,
-                                                modifier = Modifier.weight(1f),
-                                                shape = RoundedCornerShape(10.dp)
+                                                modifier = Modifier.height(40.dp),
+                                                shape = RoundedCornerShape(11.dp)
                                             ) {
-                                                Text("Desinstalar", maxLines = 1)
+                                                Text("Desinstalar", maxLines = 1, style = MaterialTheme.typography.labelMedium)
                                             }
                                         }
-                                        Button(
-                                            onClick = { onInstallNoRootApk(rule.packageName) },
+                                        GradientActionButton(
+                                            text = "Instalar (Shizuku · 1 Toque)",
+                                            icon = Icons.Rounded.Bolt,
+                                            brush = InjectorColors.SuccessGradient,
+                                            contentColor = Color.White,
                                             enabled = !busy,
-                                            modifier = Modifier.weight(1f),
-                                            shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = InjectorColors.Success,
-                                                contentColor = Color.Black
+                                            onClick = { onInstallNoRootApk(rule.packageName) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        when {
+                                            needsUninstallFirst -> "⚠ Passo 1: desinstale o original antes de instalar (assinatura diferente)."
+                                            isPatched -> "✓ Assinatura KLEE já presente — toque direto em '2. Instalar'."
+                                            else -> "✓ Original removido! Toque em '2. Instalar'."
+                                        },
+                                        color = if (needsUninstallFirst) InjectorColors.Warning else InjectorColors.SuccessBright,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (needsUninstallFirst) {
+                                            Button(
+                                                onClick = { onUninstallOriginal(rule.packageName) },
+                                                enabled = !busy,
+                                                modifier = Modifier.weight(1f).height(40.dp),
+                                                shape = RoundedCornerShape(11.dp),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = InjectorColors.Warning,
+                                                    contentColor = Color.Black
+                                                )
+                                            ) {
+                                                Text("1. Desinstalar", fontWeight = FontWeight.Bold, maxLines = 1)
+                                            }
+                                            OutlinedButton(
+                                                onClick = { onInstallNoRootApk(rule.packageName) },
+                                                enabled = !busy,
+                                                modifier = Modifier.weight(1f).height(40.dp),
+                                                shape = RoundedCornerShape(11.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("2. Instalar", maxLines = 1)
+                                            }
+                                        } else {
+                                            if (isCurrentlyInstalled) {
+                                                OutlinedButton(
+                                                    onClick = { onUninstallOriginal(rule.packageName) },
+                                                    enabled = !busy,
+                                                    modifier = Modifier.height(40.dp),
+                                                    shape = RoundedCornerShape(11.dp)
+                                                ) {
+                                                    Text("Desinstalar", maxLines = 1)
+                                                }
+                                            }
+                                            GradientActionButton(
+                                                text = "2. Instalar",
+                                                icon = Icons.Rounded.DownloadDone,
+                                                brush = InjectorColors.SuccessGradient,
+                                                contentColor = Color.White,
+                                                enabled = !busy,
+                                                onClick = { onInstallNoRootApk(rule.packageName) },
+                                                modifier = Modifier.weight(1f)
                                             )
-                                        ) {
-                                            Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("2. Instalar", fontWeight = FontWeight.SemiBold, maxLines = 1)
                                         }
                                     }
                                 }
@@ -732,24 +770,20 @@ fun AppsScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Button(
-                                    onClick = { onLaunchApp(rule) },
+                                GradientActionButton(
+                                    text = if (isPatched) "Lançar" else "Abrir",
+                                    icon = Icons.Rounded.PlayArrow,
+                                    brush = if (isPatched) InjectorColors.SuccessGradient else InjectorColors.PrimaryGradient,
+                                    contentColor = Color.White,
                                     enabled = !busy,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (isPatched) InjectorColors.Success else InjectorColors.Primary,
-                                        contentColor = Color.Black
-                                    )
-                                ) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (isPatched) "Lançar" else "Abrir", fontWeight = FontWeight.SemiBold, maxLines = 1)
-                                }
+                                    onClick = { onLaunchApp(rule) },
+                                    modifier = Modifier.weight(1f)
+                                )
                                 OutlinedButton(
                                     onClick = { onVerifyNow(rule) },
                                     enabled = !busy,
-                                    shape = RoundedCornerShape(10.dp)
+                                    modifier = Modifier.height(42.dp),
+                                    shape = RoundedCornerShape(13.dp)
                                 ) {
                                     Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -760,20 +794,21 @@ fun AppsScreen(
                                 FilledTonalButton(
                                     onClick = { onApplyAngleNow(rule) },
                                     enabled = !busy,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth().height(38.dp),
+                                    shape = RoundedCornerShape(11.dp),
                                     colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = InjectorColors.Angle.copy(alpha = 0.18f),
+                                        containerColor = InjectorColors.Angle.copy(alpha = 0.16f),
                                         contentColor = InjectorColors.Angle
                                     )
                                 ) {
-                                    Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
+                                    Icon(Icons.Rounded.Bolt, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(5.dp))
                                     Text(
                                         if (rule.forceVulkanAngle) "Aplicar ANGLE ON (Shizuku · 1 Toque)"
                                         else "Aplicar ANGLE OFF (Shizuku · 1 Toque)",
                                         fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        style = MaterialTheme.typography.labelMedium
                                     )
                                 }
                             }
@@ -785,8 +820,8 @@ fun AppsScreen(
                                 OutlinedButton(
                                     onClick = { onLaunchApp(rule) },
                                     enabled = !busy,
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp)
+                                    modifier = Modifier.weight(1f).height(40.dp),
+                                    shape = RoundedCornerShape(11.dp)
                                 ) {
                                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -796,8 +831,8 @@ fun AppsScreen(
                                     FilledTonalButton(
                                         onClick = { onCopyAdbAngle(rule.packageName, true) },
                                         enabled = !busy,
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.weight(1f).height(40.dp),
+                                        shape = RoundedCornerShape(11.dp),
                                         colors = ButtonDefaults.filledTonalButtonColors(
                                             containerColor = InjectorColors.Angle.copy(alpha = 0.16f),
                                             contentColor = InjectorColors.Angle
@@ -814,7 +849,7 @@ fun AppsScreen(
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
     }
 
     confirmInjectRule?.let { target ->
@@ -822,6 +857,7 @@ fun AppsScreen(
         AlertDialog(
             onDismissRequest = { confirmInjectRule = null },
             containerColor = InjectorColors.CardElevated,
+            shape = RoundedCornerShape(22.dp),
             title = {
                 Text(
                     if (effectiveRoot) "Injetar Driver em ${target.appLabel}?"
@@ -835,9 +871,9 @@ fun AppsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(InjectorColors.Warning.copy(alpha = 0.14f))
-                                .border(1.dp, InjectorColors.Warning.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                .border(1.dp, InjectorColors.Warning.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
                                 .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -845,28 +881,28 @@ fun AppsScreen(
                             Text(antiTamper, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.bodySmall)
                         }
                     }
+                    val sigLine = if (target.preserveOriginalSignature) {
+                        "\n• Salva o certificado X.509 original e ativa emulação de assinatura em runtime (Anti-Check)."
+                    } else ""
                     val envLine = if (target.envVars.isNotEmpty()) {
-                        "\n• ${target.envVars.size} variável(is) de ambiente Mesa/PanVK/Turnip serão aplicadas nativamente no boot."
+                        "\n• ${target.envVars.size} variável(is) Mesa/PanVK/Turnip serão aplicadas nativamente no boot."
                     } else ""
                     Text(
                         if (effectiveRoot) {
                             "Modo Root:\n" +
                                 "1. Faz backup intacto do(s) APK(s) originais.\n" +
                                 "2. Injeta libadrenotools + hooks Android 16 (sem Zygisk).\n" +
-                                "3. Reassina e instala automaticamente.$envLine\n\n" +
-                                "Depois de injetado, você pode trocar de driver e variáveis de ambiente instantaneamente ao tocar em 'Lançar'."
+                                "3. Reassina e instala automaticamente.$sigLine$envLine"
                         } else if (effectiveShizuku) {
                             "Modo Shizuku:\n" +
                                 "1. Lê o APK instalado de ${target.appLabel} (inclusive splits).\n" +
-                                "2. Embute o driver Vulkan + libadrenotools + variáveis de ambiente direto no APK.\n" +
-                                "3. Reassina e salva em Download/KLEE-Driver-Injector/.$envLine\n\n" +
-                                "Depois, toque em 'Instalar (Shizuku · 1 Toque)'!"
+                                "2. Embute o driver Vulkan + libadrenotools direto no APK.\n" +
+                                "3. Salva em Download/KLEE-Driver-Injector/ para instalar em 1 toque via Shizuku.$sigLine$envLine"
                         } else {
                             "Modo Sem Root:\n" +
                                 "1. Lê o APK instalado de ${target.appLabel} (inclusive splits).\n" +
-                                "2. Embute o driver Vulkan selecionado + libadrenotools direto no APK.\n" +
-                                "3. Reassina e salva em Download/KLEE-Driver-Injector/.$envLine\n\n" +
-                                "Depois, toque em '1. Desinstalar' (para remover a assinatura original) e '2. Instalar'!"
+                                "2. Embute o driver Vulkan + libadrenotools direto no APK.\n" +
+                                "3. Reassina e salva em Download/KLEE-Driver-Injector/.$sigLine$envLine"
                         },
                         color = InjectorColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall
@@ -880,7 +916,8 @@ fun AppsScreen(
                         confirmInjectRule = null
                         if (effectiveRoot) onInjectRoot(r) else onBuildNoRootApk(r)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = InjectorColors.Vulkan, contentColor = Color.White)
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = InjectorColors.VulkanDeep, contentColor = Color.White)
                 ) {
                     Text(if (effectiveRoot) "Injetar Agora" else "Gerar APK", fontWeight = FontWeight.Bold)
                 }
@@ -895,10 +932,11 @@ fun AppsScreen(
         AlertDialog(
             onDismissRequest = { confirmRestoreRule = null },
             containerColor = InjectorColors.CardElevated,
+            shape = RoundedCornerShape(22.dp),
             title = { Text("Restaurar APK Original?", color = InjectorColors.TextPrimary) },
             text = {
                 Text(
-                    "Remove a versão modificada de ${target.appLabel} e reinstala o(s) APK(s) originais intactos do backup.",
+                    "Remove a versão modificada de ${target.appLabel} e reinstala o(s) APK(s) originais intactos do backup com a assinatura original da Play Store.",
                     color = InjectorColors.TextSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -910,6 +948,7 @@ fun AppsScreen(
                         confirmRestoreRule = null
                         onRestoreRoot(r)
                     },
+                    shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = InjectorColors.Primary, contentColor = Color.Black)
                 ) {
                     Text("Restaurar Original", fontWeight = FontWeight.Bold)
@@ -965,8 +1004,8 @@ fun AppsScreen(
             drivers = drivers,
             busy = busy,
             onDismiss = onDismissExternalPreview,
-            onConfirmPatch = { driverId, envVars, addRule ->
-                onPatchExternalArchive(preview, driverId, envVars, addRule)
+            onConfirmPatch = { driverId, envVars, preserveOrigSig, addRule ->
+                onPatchExternalArchive(preview, driverId, envVars, preserveOrigSig, addRule)
             }
         )
     }
@@ -980,6 +1019,95 @@ private fun apiColor(kind: GraphicsApiKind): Color = when (kind) {
 }
 
 @Composable
+private fun OriginalSignatureOptionCard(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    savedSha256: String,
+    savedSubject: String
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(13.dp))
+            .background(InjectorColors.Surface)
+            .border(
+                1.dp,
+                if (checked) InjectorColors.Success.copy(alpha = 0.42f) else InjectorColors.Border,
+                RoundedCornerShape(13.dp)
+            )
+            .padding(11.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f).padding(end = 8.dp)
+            ) {
+                Icon(
+                    Icons.Rounded.VerifiedUser,
+                    contentDescription = null,
+                    tint = if (checked) InjectorColors.SuccessBright else InjectorColors.TextMuted,
+                    modifier = Modifier.size(18.dp)
+                )
+                Column {
+                    Text(
+                        "Salvar & Emular Assinatura Original",
+                        color = InjectorColors.TextPrimary,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Text(
+                        "Guarda o certificado X.509 original e o retorna em runtime (PMS hook) para evitar crash em checks de assinatura.",
+                        color = InjectorColors.TextMuted,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+            }
+            Switch(checked = checked, onCheckedChange = onCheckedChange)
+        }
+
+        if (savedSha256.isNotBlank()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(InjectorColors.ConsoleBg)
+                    .border(1.dp, InjectorColors.Success.copy(alpha = 0.28f), RoundedCornerShape(9.dp))
+                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    "SHA-256 Original Salvo:",
+                    color = InjectorColors.SuccessBright,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    savedSha256,
+                    color = InjectorColors.TextPrimary,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (savedSubject.isNotBlank()) {
+                    Text(
+                        savedSubject,
+                        color = InjectorColors.TextMuted,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun MesaEnvVarsEditor(
     envText: String,
     onEnvTextChange: (String) -> Unit
@@ -989,10 +1117,10 @@ private fun MesaEnvVarsEditor(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(13.dp))
             .background(InjectorColors.Surface)
-            .border(1.dp, InjectorColors.Border, RoundedCornerShape(10.dp))
-            .padding(10.dp),
+            .border(1.dp, InjectorColors.Border, RoundedCornerShape(13.dp))
+            .padding(11.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(
@@ -1058,6 +1186,7 @@ private fun MesaEnvVarsEditor(
             ),
             minLines = 2,
             maxLines = 5,
+            shape = RoundedCornerShape(11.dp),
             modifier = Modifier.fillMaxWidth()
         )
 
@@ -1089,11 +1218,12 @@ private fun AppPickerDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = InjectorColors.CardElevated,
+        shape = RoundedCornerShape(22.dp),
         title = { Text("Escolher App / Jogo", color = InjectorColors.TextPrimary) },
         text = {
             Column(
-                modifier = Modifier.heightIn(min = 260.dp, max = 440.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.heightIn(min = 280.dp, max = 460.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 OutlinedTextField(
                     value = search,
@@ -1101,6 +1231,7 @@ private fun AppPickerDialog(
                     placeholder = { Text("Buscar app ou jogo...") },
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     singleLine = true,
+                    shape = RoundedCornerShape(13.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(
@@ -1116,19 +1247,41 @@ private fun AppPickerDialog(
                         CircularProgressIndicator()
                     }
                 } else {
-                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         items(filtered, key = { it.packageName }) { app ->
-                            Column(
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(13.dp))
                                     .background(InjectorColors.Surface)
-                                    .border(1.dp, InjectorColors.Border, RoundedCornerShape(10.dp))
+                                    .border(1.dp, InjectorColors.BorderSubtle, RoundedCornerShape(13.dp))
                                     .clickable { onSelect(app) }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp)
+                                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text(app.label, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                Text(app.packageName, color = InjectorColors.TextMuted, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                AppIconAvatar(
+                                    packageName = app.packageName,
+                                    appLabel = app.label,
+                                    size = 38.dp
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        app.label,
+                                        color = InjectorColors.TextPrimary,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        app.packageName,
+                                        color = InjectorColors.TextMuted,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
@@ -1161,6 +1314,9 @@ private fun AppRuleEditorDialog(
     var driverId by remember { mutableStateOf(initialRule.vulkanDriverId) }
     var forceAngle by remember { mutableStateOf(initialRule.forceVulkanAngle) }
     var userTouchedAngle by remember { mutableStateOf(false) }
+    var preserveOrigSig by remember(initialRule.packageName) {
+        mutableStateOf(initialRule.preserveOriginalSignature)
+    }
     var envText by remember(initialRule.packageName) {
         mutableStateOf(MesaEnvPresets.formatText(initialRule.envVars))
     }
@@ -1181,16 +1337,27 @@ private fun AppRuleEditorDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = InjectorColors.CardElevated,
+        shape = RoundedCornerShape(22.dp),
         title = {
-            Column {
-                Text(initialRule.appLabel, color = InjectorColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(initialRule.packageName, color = InjectorColors.TextMuted, style = MaterialTheme.typography.labelMedium)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AppIconAvatar(
+                    packageName = initialRule.packageName,
+                    appLabel = initialRule.appLabel,
+                    size = 40.dp
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(initialRule.appLabel, color = InjectorColors.TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(initialRule.packageName, color = InjectorColors.TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         },
         text = {
             Column(
                 modifier = Modifier
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = 470.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -1198,10 +1365,10 @@ private fun AppRuleEditorDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(13.dp))
                         .background(accent.copy(alpha = 0.10f))
-                        .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                        .padding(10.dp),
+                        .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(13.dp))
+                        .padding(11.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Row(
@@ -1243,20 +1410,25 @@ private fun AppRuleEditorDialog(
                 )
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(InjectorColors.Surface)
+                        .border(1.dp, InjectorColors.Border, RoundedCornerShape(13.dp))
+                        .padding(11.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text("Forçar Vulkan (ANGLE)", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.bodyMedium)
+                        Text("Forçar Vulkan (ANGLE)", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.labelLarge)
                         Text(
                             when {
                                 effectiveRoot -> "Traduz OpenGL ES para Vulkan automaticamente via Root."
-                                hasShizuku -> "Aplica ANGLE em 1 toque diretamente pelo Shizuku sem precisar de PC."
-                                else -> "Marca este app para ANGLE (use 'ADB ANGLE' no card ou ative o Shizuku)."
+                                hasShizuku -> "Aplica ANGLE em 1 toque diretamente pelo Shizuku sem PC."
+                                else -> "Marca para ANGLE (use 'ADB ANGLE' ou ative o Shizuku)."
                             },
                             color = InjectorColors.TextMuted,
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.labelSmall
                         )
                     }
                     Switch(
@@ -1267,6 +1439,13 @@ private fun AppRuleEditorDialog(
                         }
                     )
                 }
+
+                OriginalSignatureOptionCard(
+                    checked = preserveOrigSig,
+                    onCheckedChange = { preserveOrigSig = it },
+                    savedSha256 = initialRule.originalSigSha256,
+                    savedSubject = initialRule.originalSigSubject
+                )
 
                 MesaEnvVarsEditor(
                     envText = envText,
@@ -1281,13 +1460,15 @@ private fun AppRuleEditorDialog(
                         initialRule.copy(
                             vulkanDriverId = driverId,
                             forceVulkanAngle = forceAngle,
+                            preserveOriginalSignature = preserveOrigSig,
                             envVars = MesaEnvPresets.parseText(envText)
                         )
                     )
                 },
+                shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = InjectorColors.Primary, contentColor = Color.Black)
             ) {
-                Text("Salvar", fontWeight = FontWeight.SemiBold)
+                Text("Salvar", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -1302,7 +1483,7 @@ private fun ExternalArchivePatchDialog(
     drivers: List<VulkanDriverPackage>,
     busy: Boolean,
     onDismiss: () -> Unit,
-    onConfirmPatch: (driverId: String, envVars: Map<String, String>, addRule: Boolean) -> Unit
+    onConfirmPatch: (driverId: String, envVars: Map<String, String>, preserveOrigSig: Boolean, addRule: Boolean) -> Unit
 ) {
     val driverOptions = remember(drivers) {
         drivers.map { it.id to "${it.name} (${it.primaryLibName})" }
@@ -1311,6 +1492,7 @@ private fun ExternalArchivePatchDialog(
         mutableStateOf(drivers.firstOrNull()?.id)
     }
     var envText by remember(preview.stageDir.absolutePath) { mutableStateOf("") }
+    var preserveOrigSig by remember(preview.stageDir.absolutePath) { mutableStateOf(true) }
     var addRule by remember(preview.stageDir.absolutePath) { mutableStateOf(true) }
 
     val sizeLabel = remember(preview.displaySizeKb) {
@@ -1324,6 +1506,7 @@ private fun ExternalArchivePatchDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = InjectorColors.CardElevated,
+        shape = RoundedCornerShape(22.dp),
         title = {
             Column {
                 Text("Patch de Arquivo Externo", color = InjectorColors.TextPrimary)
@@ -1333,28 +1516,36 @@ private fun ExternalArchivePatchDialog(
         text = {
             Column(
                 modifier = Modifier
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = 470.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(RoundedCornerShape(13.dp))
                         .background(InjectorColors.Surface)
-                        .border(1.dp, InjectorColors.Border, RoundedCornerShape(10.dp))
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                        .border(1.dp, InjectorColors.Border, RoundedCornerShape(13.dp))
+                        .padding(11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text(preview.appLabel, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
-                    Text(preview.packageName, color = InjectorColors.TextMuted, style = MaterialTheme.typography.labelSmall)
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        StatusPill(if (preview.isBundle) "Bundle (${preview.apkCount} APKs)" else "APK Único", InjectorColors.Primary)
-                        if (preview.versionName.isNotBlank()) StatusPill("v${preview.versionName}", InjectorColors.TextSecondary)
-                        StatusPill(sizeLabel, InjectorColors.Vulkan)
+                    AppIconAvatar(
+                        packageName = preview.packageName,
+                        appLabel = preview.appLabel,
+                        size = 42.dp
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(preview.appLabel, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(preview.packageName, color = InjectorColors.TextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            StatusPill(if (preview.isBundle) "Bundle (${preview.apkCount} APKs)" else "APK Único", InjectorColors.Primary)
+                            if (preview.versionName.isNotBlank()) StatusPill("v${preview.versionName}", InjectorColors.TextSecondary)
+                            StatusPill(sizeLabel, InjectorColors.Vulkan)
+                        }
                     }
                 }
 
@@ -1362,9 +1553,9 @@ private fun ExternalArchivePatchDialog(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(12.dp))
                             .background(InjectorColors.Warning.copy(alpha = 0.14f))
-                            .border(1.dp, InjectorColors.Warning.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                            .border(1.dp, InjectorColors.Warning.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
                             .padding(10.dp)
                     ) {
                         Text(
@@ -1374,7 +1565,7 @@ private fun ExternalArchivePatchDialog(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "Todos os splits APK serão re-assinados, mas arquivos OBB devem ser copiados manualmente para Android/obb/${preview.packageName}/ após instalar.",
+                            "Todos os splits APK serão re-assinados, mas arquivos OBB devem ser copiados para Android/obb/${preview.packageName}/ após instalar.",
                             color = InjectorColors.TextPrimary,
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -1400,13 +1591,24 @@ private fun ExternalArchivePatchDialog(
                     )
                 }
 
+                OriginalSignatureOptionCard(
+                    checked = preserveOrigSig,
+                    onCheckedChange = { preserveOrigSig = it },
+                    savedSha256 = preview.originalSignature?.sha256.orEmpty(),
+                    savedSubject = preview.originalSignature?.subject.orEmpty()
+                )
+
                 MesaEnvVarsEditor(
                     envText = envText,
                     onEnvTextChange = { envText = it }
                 )
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(InjectorColors.Surface)
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -1424,10 +1626,11 @@ private fun ExternalArchivePatchDialog(
             Button(
                 onClick = {
                     val drv = selectedDriverId ?: return@Button
-                    onConfirmPatch(drv, MesaEnvPresets.parseText(envText), addRule)
+                    onConfirmPatch(drv, MesaEnvPresets.parseText(envText), preserveOrigSig, addRule)
                 },
                 enabled = !busy && selectedDriverId != null,
-                colors = ButtonDefaults.buttonColors(containerColor = InjectorColors.Vulkan, contentColor = Color.White)
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = InjectorColors.VulkanDeep, contentColor = Color.White)
             ) {
                 Text("Embutir & Gerar APK", fontWeight = FontWeight.Bold)
             }

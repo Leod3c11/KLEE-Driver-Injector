@@ -8,28 +8,47 @@ import android.content.BroadcastReceiver;
 import android.content.ContentProvider;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
+import android.content.pm.Signature;
+import android.content.pm.SigningInfo;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Parcel;
+import android.os.Parcelable;
+import android.util.Base64;
 import android.util.Log;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.security.PublicKey;
+import java.security.cert.Certificate;
+import java.security.cert.CertificateFactory;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Enumeration;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
  * Injected AppComponentFactory that loads custom Vulkan drivers (PanVK / Turnip / AdrenoTools)
+ * and optionally spoofs the original developer APK signature in-process (PMS PackageInfo hook)
  * before the target application creates its Application object or loads native Vulkan libraries.
  *
  * Hybrid Root + No-Root support:
@@ -37,17 +56,21 @@ import java.util.zip.ZipFile;
  * 2. No-Root mode: reads embedded assets/klee_adrenotools/config.json from the APK itself (sourceDir)
  *    and extracts assets/klee_adrenotools/driver/*.so into the app's own private files dir with native
  *    UID and Android 16 SELinux MCS context automatically — zero root required!
+ * 3. Original Signature Spoofing: reads assets/klee_adrenotools/orig_sig.json and hooks
+ *    PackageInfo.CREATOR via JNI so runtime getPackageInfo signature checks see the saved original cert.
  */
 public class KleeVulkanAppComponentFactory extends AppComponentFactory {
 
     private static final String TAG = "KLEE-Bootstrap";
     private static final String META_ORIG_FACTORY = "dev.klee.driverinjector.ORIGINAL_APP_COMPONENT_FACTORY";
     private static final String EMBEDDED_CONFIG_ENTRY = "assets/klee_adrenotools/config.json";
+    private static final String EMBEDDED_SIG_ENTRY = "assets/klee_adrenotools/orig_sig.json";
     private static final String EMBEDDED_DRIVER_PREFIX = "assets/klee_adrenotools/driver/";
 
     private static final AtomicBoolean sInitAttempted = new AtomicBoolean(false);
     private static final AtomicBoolean sToastShown = new AtomicBoolean(false);
     private static final AtomicBoolean sCrashGuardCleared = new AtomicBoolean(false);
+    private static final AtomicBoolean sSigHookInstalled = new AtomicBoolean(false);
 
     private static volatile boolean sNativeLoaded = false;
     private static volatile boolean sHookActive = false;
@@ -57,6 +80,20 @@ public class KleeVulkanAppComponentFactory extends AppComponentFactory {
     private AppComponentFactory mOriginalFactory = null;
 
     private static native boolean nativeSetEnv(String key, String value);
+
+    private static native boolean nativeReplaceStaticObjectField(
+        Class<?> targetClass,
+        String fieldName,
+        String fieldSig,
+        Object newValue
+    );
+
+    private static native boolean nativeReplaceObjectField(
+        Object targetObj,
+        String fieldName,
+        String fieldSig,
+        Object newValue
+    );
 
     private static native boolean nativeInit(
         String pkgDataDir,
@@ -77,6 +114,167 @@ public class KleeVulkanAppComponentFactory extends AppComponentFactory {
         if (traceFile == null) return;
         try (FileOutputStream fos = new FileOutputStream(traceFile, true)) {
             fos.write(("[KLEE-Bootstrap] " + msg + "\n").getBytes(StandardCharsets.UTF_8));
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static boolean ensureBridgeLoaded(String hookLibDir, File traceFile) {
+        if (sNativeLoaded) return true;
+        try {
+            File bridgeSo = new File(hookLibDir, "libklee_vk_bridge.so");
+            if (bridgeSo.exists()) {
+                System.load(bridgeSo.getAbsolutePath());
+            } else {
+                System.loadLibrary("klee_vk_bridge");
+            }
+            sNativeLoaded = true;
+            return true;
+        } catch (Throwable t) {
+            trace(traceFile, "WARN: failed loading libklee_vk_bridge.so: " + t.getMessage());
+            return false;
+        }
+    }
+
+    private static void tryInstallOriginalSignatureSpoof(
+        String pkgName,
+        String codeDir,
+        String hookLibDir,
+        File privateBase,
+        File traceFile
+    ) {
+        if (pkgName == null || pkgName.isEmpty() || !sSigHookInstalled.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            String sigJsonText = null;
+            File dynSig = new File(privateBase, "orig_sig.json");
+            if (dynSig.exists() && dynSig.canRead()) {
+                sigJsonText = readFileText(dynSig);
+            }
+            if ((sigJsonText == null || sigJsonText.trim().isEmpty()) && codeDir != null && !codeDir.isEmpty()) {
+                sigJsonText = readEmbeddedAssetText(codeDir, EMBEDDED_SIG_ENTRY);
+            }
+            if (sigJsonText == null || sigJsonText.trim().isEmpty()) {
+                return;
+            }
+
+            JSONObject obj = new JSONObject(sigJsonText);
+            JSONArray certsArr = obj.optJSONArray("certs");
+            if (certsArr == null || certsArr.length() == 0) {
+                return;
+            }
+
+            List<Signature> sigList = new ArrayList<>();
+            List<PublicKey> pubKeys = new ArrayList<>();
+            CertificateFactory cf = null;
+            try {
+                cf = CertificateFactory.getInstance("X.509");
+            } catch (Throwable ignored) {
+            }
+
+            for (int i = 0; i < certsArr.length(); i++) {
+                String b64 = certsArr.optString(i, "").trim();
+                if (b64.isEmpty()) continue;
+                byte[] der = Base64.decode(b64, Base64.DEFAULT);
+                if (der == null || der.length == 0) continue;
+                sigList.add(new Signature(der));
+                if (cf != null) {
+                    try {
+                        Certificate cert = cf.generateCertificate(new ByteArrayInputStream(der));
+                        if (cert != null && cert.getPublicKey() != null) {
+                            pubKeys.add(cert.getPublicKey());
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+            if (sigList.isEmpty()) return;
+
+            final Signature[] spoofedSignatures = sigList.toArray(new Signature[0]);
+            final SigningInfo prebuiltSigningInfo = tryBuildSigningInfo(sigList, pubKeys);
+            final Parcelable.Creator<PackageInfo> origCreator = PackageInfo.CREATOR;
+            if (origCreator == null) return;
+
+            if (!ensureBridgeLoaded(hookLibDir, traceFile)) {
+                return;
+            }
+
+            final String targetPkg = pkgName;
+            Parcelable.Creator<PackageInfo> proxyCreator = new Parcelable.Creator<PackageInfo>() {
+                @Override
+                public PackageInfo createFromParcel(Parcel source) {
+                    PackageInfo info = origCreator.createFromParcel(source);
+                    if (info != null && targetPkg.equals(info.packageName)) {
+                        try {
+                            if (info.signatures != null && info.signatures.length > 0) {
+                                info.signatures = spoofedSignatures.clone();
+                            }
+                            if (info.signingInfo != null) {
+                                if (prebuiltSigningInfo != null) {
+                                    info.signingInfo = prebuiltSigningInfo;
+                                } else {
+                                    patchSigningInfoLegacy(info.signingInfo, spoofedSignatures);
+                                }
+                            }
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                    return info;
+                }
+
+                @Override
+                public PackageInfo[] newArray(int size) {
+                    return origCreator.newArray(size);
+                }
+            };
+
+            boolean replaced = nativeReplaceStaticObjectField(
+                PackageInfo.class,
+                "CREATOR",
+                "Landroid/os/Parcelable$Creator;",
+                proxyCreator
+            );
+            String sha = obj.optString("sha256", "");
+            String shaShort = sha.length() > 23 ? sha.substring(0, 23) + "..." : sha;
+            if (replaced) {
+                trace(traceFile, "Original signature spoof ACTIVE (certs=" + spoofedSignatures.length + ", sha256=" + shaShort + ")");
+            } else {
+                trace(traceFile, "WARN: PackageInfo.CREATOR spoof hook failed to install");
+            }
+        } catch (Throwable t) {
+            trace(traceFile, "WARN: signature spoof setup skipped: " + t.getMessage());
+        }
+    }
+
+    private static SigningInfo tryBuildSigningInfo(List<Signature> sigs, List<PublicKey> pubKeys) {
+        if (Build.VERSION.SDK_INT >= 35) {
+            try {
+                // Public API on Android 15+ (SDK 35): SigningInfo(int, Collection, Collection, Collection)
+                Constructor<SigningInfo> ctor = SigningInfo.class.getConstructor(
+                    int.class,
+                    Collection.class,
+                    Collection.class,
+                    Collection.class
+                );
+                return ctor.newInstance(3, sigs, pubKeys, sigs);
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    private static void patchSigningInfoLegacy(SigningInfo signingInfo, Signature[] spoofedSignatures) {
+        try {
+            Field detailsField = SigningInfo.class.getDeclaredField("mSigningDetails");
+            detailsField.setAccessible(true);
+            Object details = detailsField.get(signingInfo);
+            if (details == null) return;
+            if (!nativeReplaceObjectField(details, "mSignatures", "[Landroid/content/pm/Signature;", spoofedSignatures.clone())) {
+                nativeReplaceObjectField(details, "signatures", "[Landroid/content/pm/Signature;", spoofedSignatures.clone());
+            }
+            if (!nativeReplaceObjectField(details, "mPastSigningCertificates", "[Landroid/content/pm/Signature;", spoofedSignatures.clone())) {
+                nativeReplaceObjectField(details, "pastSigningCertificates", "[Landroid/content/pm/Signature;", spoofedSignatures.clone());
+            }
         } catch (Throwable ignored) {
         }
     }
@@ -130,6 +328,9 @@ public class KleeVulkanAppComponentFactory extends AppComponentFactory {
             }
 
             trace(traceFile, "nativeLibDir=" + hookLibDir + " dataDir=" + sPkgDataDir);
+
+            // 0. Install original signature PMS spoof early (before Application.onCreate) if orig_sig.json is present
+            tryInstallOriginalSignatureSpoof(pkgName, codeDir, hookLibDir, privateBase, traceFile);
 
             File driverDir = new File(privateBase, "driver");
             File appCache = new File(sPkgDataDir, "cache");
@@ -196,13 +397,9 @@ public class KleeVulkanAppComponentFactory extends AppComponentFactory {
 
             trace(traceFile, "Driver ready: " + targetDriverFile.getAbsolutePath() + " (" + targetDriverFile.length() + " bytes, embedded=" + fromEmbedded + ")");
 
-            File bridgeSo = new File(hookLibDir, "libklee_vk_bridge.so");
-            if (bridgeSo.exists()) {
-                System.load(bridgeSo.getAbsolutePath());
-            } else {
-                System.loadLibrary("klee_vk_bridge");
+            if (!ensureBridgeLoaded(hookLibDir, traceFile)) {
+                return;
             }
-            sNativeLoaded = true;
 
             // Apply custom Mesa / PanVK / Turnip environment variables BEFORE loading the Vulkan ICD!
             JSONObject envObj = cfg.optJSONObject("env");

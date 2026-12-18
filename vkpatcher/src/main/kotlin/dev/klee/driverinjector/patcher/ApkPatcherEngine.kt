@@ -42,6 +42,7 @@ object ApkPatcherEngine {
         val originalFactory: String?,
         val injectedLibsCount: Int,
         val embeddedDriverTitle: String?,
+        val originalSignature: OriginalSignatureInfo? = null,
         val elapsedMs: Long
     )
 
@@ -60,22 +61,35 @@ object ApkPatcherEngine {
 
     /**
      * Patches the base APK:
-     * 1. Strips old META-INF/ signature files
-     * 2. Patches binary AndroidManifest.xml (AppComponentFactory + extractNativeLibs=true)
-     * 3. Injects bootstrap.dex as the next available classesN.dex
-     * 4. Injects all 5 arm64-v8a libadrenotools + KLEE bridge .so libs STORED with 16KB alignment
-     * 5. Optionally embeds custom Vulkan driver .so files + config.json (with env vars) into assets/ (No-Root Mode!)
-     * 6. Signs output APK with v1+v2+v3 signatures
+     * 1. Optionally extracts & preserves original developer X.509 certificate(s) before stripping signatures
+     * 2. Strips old META-INF/ signature files
+     * 3. Patches binary AndroidManifest.xml (AppComponentFactory + extractNativeLibs=true)
+     * 4. Injects bootstrap.dex as the next available classesN.dex
+     * 5. Injects all 5 arm64-v8a libadrenotools + KLEE bridge .so libs STORED with 16KB alignment
+     * 6. Optionally embeds custom Vulkan driver .so files + config.json (with env vars) into assets/ (No-Root Mode!)
+     * 7. Optionally embeds assets/klee_adrenotools/orig_sig.json for runtime PMS signature spoofing
+     * 8. Signs output APK with v1+v2+v3 signatures
      */
     fun patchBaseApk(
         inputApk: File,
         outputSignedApk: File,
         workDir: File,
         embeddedDriver: EmbeddedDriverPayload? = null,
+        preserveOriginalSignature: Boolean = true,
+        savedOriginalSignature: OriginalSignatureInfo? = null,
+        packageName: String = "",
         onProgress: ((String) -> Unit)? = null
     ): PatchResult {
         val t0 = System.currentTimeMillis()
         workDir.mkdirs()
+
+        // 0. Extract original developer signature BEFORE modifying/stripping the APK
+        val extractedSig: OriginalSignatureInfo? = if (preserveOriginalSignature) {
+            onProgress?.invoke("Extraindo assinatura original do APK...")
+            OriginalSignatureExtractor.extractOriginalSignature(inputApk, savedOriginalSignature)
+        } else {
+            null
+        }
 
         onProgress?.invoke("Lendo base APK (${inputApk.length() / 1024} KB)...")
         val archiveFile = ArchiveFile(inputApk)
@@ -130,11 +144,21 @@ object ApkPatcherEngine {
             }
 
             // 5. Optional No-Root embedded driver payload inside assets/klee_adrenotools/
-            // Clean any stale embedded entries first
             val staleEmbedded = entryMap.toList()
                 .map { it.alias }
-                .filter { it == EMBEDDED_CONFIG_PATH || it.startsWith(EMBEDDED_DRIVER_PREFIX) }
+                .filter {
+                    it == EMBEDDED_CONFIG_PATH ||
+                        it == OriginalSignatureExtractor.EMBEDDED_SIG_PATH ||
+                        it.startsWith(EMBEDDED_DRIVER_PREFIX)
+                }
             staleEmbedded.forEach { entryMap.remove(it) }
+
+            if (preserveOriginalSignature && extractedSig != null) {
+                val sigBytes = extractedSig.toJsonString(packageName).toByteArray(Charsets.UTF_8)
+                val sigSource = ByteInputSource(sigBytes, OriginalSignatureExtractor.EMBEDDED_SIG_PATH)
+                sigSource.setMethod(Archive.DEFLATED)
+                entryMap.add(sigSource)
+            }
 
             if (embeddedDriver != null) {
                 onProgress?.invoke("Embutindo driver ${embeddedDriver.driverTitle} no APK (Modo Sem Root)...")
@@ -183,6 +207,7 @@ object ApkPatcherEngine {
                 originalFactory = manifestRes.originalFactory,
                 injectedLibsCount = NATIVE_LIBS.size,
                 embeddedDriverTitle = embeddedDriver?.driverTitle,
+                originalSignature = extractedSig,
                 elapsedMs = elapsed
             )
         } finally {

@@ -336,20 +336,23 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         else _drivers.value.firstOrNull { it.id == rule.vulkanDriverId }
         try {
             _progressText.value = "Iniciando injeção em ${rule.appLabel}..."
-            val res = withContext(Dispatchers.IO) {
+            val outcome = withContext(Dispatchers.IO) {
                 DriverInjectorEngine.patchAndInstallRoot(
                     context = ctx,
                     packageName = rule.packageName,
                     driver = driver,
                     envVars = rule.envVars,
+                    preserveOriginalSignature = rule.preserveOriginalSignature,
+                    savedOriginalSignature = rule.toSavedSignatureInfo(),
                     shell = shell,
                     onProgress = { _progressText.value = it }
                 )
             }
+            outcome.originalSignature?.let { sig -> persistExtractedSignature(rule.packageName, sig) }
             refreshPatchedStatesInternal(ctx)
-            val isErr = !res.startsWith("OK")
-            recordLog("Injetar Driver (${rule.appLabel})", res, isErr)
-            _feedback.value = UiFeedback(text = res, isError = isErr)
+            val isErr = !outcome.message.startsWith("OK")
+            recordLog("Injetar Driver (${rule.appLabel})", outcome.message, isErr)
+            _feedback.value = UiFeedback(text = outcome.message, isError = isErr)
         } finally {
             _progressText.value = null
         }
@@ -500,18 +503,22 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
                     appLabel = rule.appLabel,
                     driver = driver,
                     envVars = rule.envVars,
+                    preserveOriginalSignature = rule.preserveOriginalSignature,
+                    savedOriginalSignature = rule.toSavedSignatureInfo(),
                     driverStore = driverStore,
                     onProgress = { _progressText.value = it }
                 )
             }
+            bundle.originalSignature?.let { sig -> persistExtractedSignature(rule.packageName, sig) }
             _noRootBundles.value = _noRootBundles.value + (rule.packageName to bundle)
             val envHint = if (bundle.envCount > 0) " + ${bundle.envCount} env" else ""
+            val sigHint = if (rule.preserveOriginalSignature && bundle.originalSignature != null) " + Assinatura Original" else ""
             val installHint = if (_systemStatus.value.hasShizuku) {
                 "Toque em 'Instalar (Shizuku · 1 Toque)' para instalar automaticamente!"
             } else {
                 "Desinstale o original se necessário e toque em '2. Instalar'."
             }
-            val msg = "APK gerado (${bundle.apkFiles.size} arquivo(s)$envHint) em ${bundle.downloadsHint}! $installHint"
+            val msg = "APK gerado (${bundle.apkFiles.size} arquivo(s)$envHint$sigHint) em ${bundle.downloadsHint}! $installHint"
             recordLog("Gerar APK (${rule.appLabel})", msg, false)
             _feedback.value = UiFeedback(text = msg, isError = false)
         } finally {
@@ -538,9 +545,10 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
                 DriverInjectorEngine.inspectExternalArchive(ctx, uri) { _progressText.value = it }
             }
             _externalPreview.value = preview
+            val sigTag = preview.originalSignature?.sha256?.take(17)?.let { ", sig=$it..." } ?: ""
             recordLog(
                 "Analisar Arquivo Externo",
-                "${preview.fileName} -> ${preview.appLabel} (${preview.packageName} v${preview.versionName}, ${preview.apkCount} APK(s))",
+                "${preview.fileName} -> ${preview.appLabel} (${preview.packageName} v${preview.versionName}, ${preview.apkCount} APK(s)$sigTag)",
                 false
             )
         } finally {
@@ -557,6 +565,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         preview: ExternalArchivePreview,
         driverId: String,
         envVars: Map<String, String>,
+        preserveOriginalSignature: Boolean,
         addRuleForApp: Boolean
     ) = runTask {
         val ctx = getApplication<Application>().applicationContext
@@ -571,6 +580,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
                     preview = preview,
                     driver = driver,
                     envVars = envVars,
+                    preserveOriginalSignature = preserveOriginalSignature,
                     driverStore = driverStore,
                     onProgress = { _progressText.value = it }
                 )
@@ -580,27 +590,53 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
 
             if (addRuleForApp) {
                 val existing = _rules.value.firstOrNull { it.packageName == bundle.packageName }
+                val sig = bundle.originalSignature
                 val newRule = AppDriverRule(
                     packageName = bundle.packageName,
                     appLabel = bundle.appLabel,
                     vulkanDriverId = driver.id,
                     forceVulkanAngle = existing?.forceVulkanAngle ?: false,
-                    envVars = envVars
+                    envVars = envVars,
+                    preserveOriginalSignature = preserveOriginalSignature,
+                    originalSigSha256 = sig?.sha256 ?: existing?.originalSigSha256.orEmpty(),
+                    originalSigSubject = sig?.subject ?: existing?.originalSigSubject.orEmpty(),
+                    originalSigBase64 = sig?.certsBase64?.firstOrNull() ?: existing?.originalSigBase64.orEmpty()
                 )
                 val updated = (_rules.value.filterNot { it.packageName == bundle.packageName } + newRule)
                     .sortedBy { it.appLabel.lowercase() }
                 settingsStore.saveRules(updated)
                 _rules.value = updated
                 refreshPatchedStatesInternal(ctx)
+            } else {
+                bundle.originalSignature?.let { sig -> persistExtractedSignature(bundle.packageName, sig) }
             }
 
             val envTag = if (envVars.isNotEmpty()) " + ${envVars.size} env" else ""
-            val msg = "Arquivo externo pronto: ${bundle.appLabel} (${bundle.apkFiles.size} APK(s)$envTag) salvo em ${bundle.downloadsHint}!"
+            val sigTag = if (preserveOriginalSignature && bundle.originalSignature != null) " + Assinatura Original" else ""
+            val msg = "Arquivo externo pronto: ${bundle.appLabel} (${bundle.apkFiles.size} APK(s)$envTag$sigTag) salvo em ${bundle.downloadsHint}!"
             recordLog("Patch Arquivo Externo (${bundle.appLabel})", msg, false)
             _feedback.value = UiFeedback(text = msg, isError = false)
         } finally {
             _progressText.value = null
         }
+    }
+
+    private fun persistExtractedSignature(
+        packageName: String,
+        sig: dev.klee.driverinjector.patcher.OriginalSignatureInfo
+    ) {
+        val current = _rules.value.firstOrNull { it.packageName == packageName } ?: return
+        val firstCert = sig.certsBase64.firstOrNull().orEmpty()
+        if (firstCert.isBlank()) return
+        val updatedRule = current.copy(
+            originalSigSha256 = sig.sha256,
+            originalSigSubject = sig.subject,
+            originalSigBase64 = firstCert
+        )
+        val updated = (_rules.value.filterNot { it.packageName == packageName } + updatedRule)
+            .sortedBy { it.appLabel.lowercase() }
+        settingsStore.saveRules(updated)
+        _rules.value = updated
     }
 
     fun installExternalBundle() = runTask {

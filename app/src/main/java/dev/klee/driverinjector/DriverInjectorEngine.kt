@@ -12,6 +12,8 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import dev.klee.driverinjector.patcher.ApkPatcherEngine
+import dev.klee.driverinjector.patcher.OriginalSignatureExtractor
+import dev.klee.driverinjector.patcher.OriginalSignatureInfo
 import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
@@ -20,6 +22,11 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.zip.ZipFile
+
+data class RootPatchOutcome(
+    val message: String,
+    val originalSignature: OriginalSignatureInfo? = null
+)
 
 data class NoRootPatchedBundle(
     val packageName: String,
@@ -30,6 +37,7 @@ data class NoRootPatchedBundle(
     val envCount: Int = 0,
     val fromExternalFile: Boolean = false,
     val hasObbNotice: Boolean = false,
+    val originalSignature: OriginalSignatureInfo? = null,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -42,6 +50,7 @@ data class ExternalArchivePreview(
     val appLabel: String,
     val versionName: String,
     val hasObbNotice: Boolean,
+    val originalSignature: OriginalSignatureInfo? = null,
     val stageDir: File,
     val baseApk: File,
     val splitApks: List<File>
@@ -265,9 +274,11 @@ object DriverInjectorEngine {
         packageName: String,
         driver: VulkanDriverPackage?,
         envVars: Map<String, String> = emptyMap(),
+        preserveOriginalSignature: Boolean = true,
+        savedOriginalSignature: OriginalSignatureInfo? = null,
         shell: RootShell,
         onProgress: (String) -> Unit
-    ): String {
+    ): RootPatchOutcome {
         require(packageName.matches(PKG_REGEX)) { "Pacote inválido." }
         if (!shell.rootCheck()) error("Acesso root necessário.")
 
@@ -318,6 +329,9 @@ object DriverInjectorEngine {
                 outputSignedApk = signedBase,
                 workDir = tempWorkDir,
                 embeddedDriver = null, // Root mode stages drivers dynamically for instant switching
+                preserveOriginalSignature = preserveOriginalSignature,
+                savedOriginalSignature = savedOriginalSignature,
+                packageName = packageName,
                 onProgress = onProgress
             )
 
@@ -347,7 +361,11 @@ object DriverInjectorEngine {
 
             onProgress("Configurando driver Vulkan no app...")
             val stageRes = stageDriverConfigRoot(packageName, driver, envVars, shell)
-            return "OK Injetado em $packageName (${patchInfo.dexEntryName} + ${patchInfo.injectedLibsCount} libs em ${patchInfo.elapsedMs}ms) · $stageRes"
+            val sigTag = if (preserveOriginalSignature && patchInfo.originalSignature != null) " + Assinatura Original salva" else ""
+            return RootPatchOutcome(
+                message = "OK Injetado em $packageName (${patchInfo.dexEntryName} + ${patchInfo.injectedLibsCount} libs$sigTag em ${patchInfo.elapsedMs}ms) · $stageRes",
+                originalSignature = patchInfo.originalSignature
+            )
         } finally {
             workDir.deleteRecursively()
         }
@@ -378,6 +396,8 @@ object DriverInjectorEngine {
         appLabel: String,
         driver: VulkanDriverPackage,
         envVars: Map<String, String> = emptyMap(),
+        preserveOriginalSignature: Boolean = true,
+        savedOriginalSignature: OriginalSignatureInfo? = null,
         driverStore: VulkanDriverStore,
         onProgress: (String) -> Unit
     ): NoRootPatchedBundle {
@@ -401,6 +421,8 @@ object DriverInjectorEngine {
             splitApks = sourcePaths.drop(1).map { File(it) },
             driver = driver,
             envVars = envVars,
+            preserveOriginalSignature = preserveOriginalSignature,
+            savedOriginalSignature = savedOriginalSignature,
             driverStore = driverStore,
             fromExternalFile = false,
             hasObbNotice = false,
@@ -509,6 +531,9 @@ object DriverInjectorEngine {
             ?.ifBlank { pkgName } ?: pkgName
         val verName = pkgInfo.versionName?.ifBlank { "?" } ?: "?"
 
+        onProgress("Verificando certificado original de $label...")
+        val origSig = OriginalSignatureExtractor.extractOriginalSignature(baseApk)
+
         return ExternalArchivePreview(
             fileName = displayName,
             displaySizeKb = sizeKb,
@@ -518,6 +543,7 @@ object DriverInjectorEngine {
             appLabel = label,
             versionName = verName,
             hasObbNotice = hasObb,
+            originalSignature = origSig,
             stageDir = stageDir,
             baseApk = baseApk,
             splitApks = splitApks
@@ -529,6 +555,7 @@ object DriverInjectorEngine {
         preview: ExternalArchivePreview,
         driver: VulkanDriverPackage,
         envVars: Map<String, String>,
+        preserveOriginalSignature: Boolean = true,
         driverStore: VulkanDriverStore,
         onProgress: (String) -> Unit
     ): NoRootPatchedBundle {
@@ -541,6 +568,8 @@ object DriverInjectorEngine {
                 splitApks = preview.splitApks,
                 driver = driver,
                 envVars = envVars,
+                preserveOriginalSignature = preserveOriginalSignature,
+                savedOriginalSignature = preview.originalSignature,
                 driverStore = driverStore,
                 fromExternalFile = true,
                 hasObbNotice = preview.hasObbNotice,
@@ -559,6 +588,8 @@ object DriverInjectorEngine {
         splitApks: List<File>,
         driver: VulkanDriverPackage,
         envVars: Map<String, String>,
+        preserveOriginalSignature: Boolean,
+        savedOriginalSignature: OriginalSignatureInfo?,
         driverStore: VulkanDriverStore,
         fromExternalFile: Boolean,
         hasObbNotice: Boolean,
@@ -586,11 +617,14 @@ object DriverInjectorEngine {
                 driverFiles = soFiles,
                 envVars = envVars
             )
-            ApkPatcherEngine.patchBaseApk(
+            val patchRes = ApkPatcherEngine.patchBaseApk(
                 inputApk = baseApk,
                 outputSignedApk = signedBase,
                 workDir = tempDir,
                 embeddedDriver = payload,
+                preserveOriginalSignature = preserveOriginalSignature,
+                savedOriginalSignature = savedOriginalSignature,
+                packageName = packageName,
                 onProgress = onProgress
             )
 
@@ -614,7 +648,8 @@ object DriverInjectorEngine {
                 downloadsHint = dlHint,
                 envCount = envVars.size,
                 fromExternalFile = fromExternalFile,
-                hasObbNotice = hasObbNotice
+                hasObbNotice = hasObbNotice,
+                originalSignature = patchRes.originalSignature
             )
         } finally {
             tempDir.deleteRecursively()
@@ -1027,7 +1062,7 @@ object DriverInjectorEngine {
         lastVerification: VulkanVerificationResult?,
         logs: List<ActionLogEntry>
     ): String = buildString {
-        appendLine("=== KLEE Driver Injector v1.3.0 - Relatório de Diagnóstico ===")
+        appendLine("=== KLEE Driver Injector v1.4.0 - Relatório de Diagnóstico ===")
         appendLine("Dispositivo: ${status.deviceModel} (${status.hardwareSoc})")
         appendLine("Sistema: ${status.androidVersion}")
         appendLine("Modo: ${status.rootDetail}")
@@ -1058,8 +1093,11 @@ object DriverInjectorEngine {
             val api = AppGraphicsApiDetector.getCached(r.packageName)
             val aTag = api?.let { " [API: ${it.kind.shortLabel}${if (it.runtimeConfirmed) " ✓" else ""}]" }.orEmpty()
             val tTag = if (api?.antiTamperWarning != null) " [ANTI-TAMPER]" else ""
+            val sTag = if (r.preserveOriginalSignature) {
+                if (r.originalSigSha256.isNotBlank()) " [ORIG-SIG: ${r.originalSigSha256.take(17)}...]" else " [ORIG-SIG: ON]"
+            } else ""
             val eTag = if (r.envVars.isNotEmpty()) " [ENV: ${r.envVars.entries.joinToString(",") { "${it.key}=${it.value}" }}]" else ""
-            appendLine("  ${r.appLabel} (${r.packageName})$pTag$aTag$tTag$eTag: driver=${r.vulkanDriverId}, angle=${r.forceVulkanAngle}")
+            appendLine("  ${r.appLabel} (${r.packageName})$pTag$aTag$tTag$sTag$eTag: driver=${r.vulkanDriverId}, angle=${r.forceVulkanAngle}")
         }
         if (lastVerification != null) {
             appendLine()
@@ -1074,7 +1112,7 @@ object DriverInjectorEngine {
         logs.forEach { l ->
             appendLine("[${if (l.isError) "ERR" else "OK "} ${l.timestamp}] ${l.action} => ${l.detail}")
         }
-        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.3.0 ===")
+        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.4.0 ===")
     }
 
     // ---------- Internal Privileged Install Helpers (Root & Shizuku) ----------

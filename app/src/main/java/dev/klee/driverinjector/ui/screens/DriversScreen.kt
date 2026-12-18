@@ -3,6 +3,7 @@ package dev.klee.driverinjector.ui.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -27,6 +29,8 @@ import androidx.compose.ui.unit.dp
 import dev.klee.driverinjector.AdrenoToolsProbeResult
 import dev.klee.driverinjector.DeviceSystemStatus
 import dev.klee.driverinjector.VulkanDriverPackage
+import dev.klee.driverinjector.ui.components.GradientActionButton
+import dev.klee.driverinjector.ui.components.HeroStatTile
 import dev.klee.driverinjector.ui.components.InjectorCard
 import dev.klee.driverinjector.ui.components.SectionHeader
 import dev.klee.driverinjector.ui.components.StatusPill
@@ -52,55 +56,75 @@ fun DriversScreen(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         SectionHeader(
-            title = "Drivers Vulkan (.zip)",
-            subtitle = "PanVK, Turnip & pacotes AdrenoTools (funciona com ou sem Root)",
+            title = "Drivers Vulkan",
+            subtitle = "PanVK, Turnip & pacotes AdrenoTools (.zip)",
+            icon = Icons.Rounded.FolderZip,
+            iconAccent = InjectorColors.Vulkan,
             trailing = {
-                Button(
-                    onClick = { zipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                GradientActionButton(
+                    text = "Importar",
+                    icon = Icons.Rounded.Add,
+                    brush = InjectorColors.VulkanGradient,
+                    contentColor = Color.White,
                     enabled = !busy,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = InjectorColors.Vulkan, contentColor = Color.White)
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Importar .zip")
-                }
+                    onClick = { zipPicker.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) }
+                )
             }
         )
 
-        // Device Info Card
+        // Hardware & Stock GPU Telemetry Card
         InjectorCard(
             modifier = Modifier.fillMaxWidth(),
-            accentBorder = InjectorColors.Primary.copy(alpha = 0.35f)
+            accentBorder = InjectorColors.Primary.copy(alpha = 0.42f),
+            accentGlow = InjectorColors.Primary
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(11.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(InjectorColors.Primary.copy(alpha = 0.14f)),
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(InjectorColors.Primary.copy(alpha = 0.16f))
+                        .border(1.dp, InjectorColors.Primary.copy(alpha = 0.35f), RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Rounded.Memory, contentDescription = null, tint = InjectorColors.Primary)
+                    Icon(Icons.Rounded.Memory, contentDescription = null, tint = InjectorColors.Primary, modifier = Modifier.size(21.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(systemStatus.deviceModel, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
-                    Text("${systemStatus.androidVersion} · SoC ${systemStatus.hardwareSoc}", color = InjectorColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
-                    if (systemStatus.roHardwareVulkan.isNotBlank()) {
-                        Text(
-                            "Stock Vulkan: ${systemStatus.roHardwareVulkan} · EGL: ${systemStatus.roHardwareEgl.ifBlank { "default" }}",
-                            color = InjectorColors.TextMuted,
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
+                    Text(systemStatus.deviceModel, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(systemStatus.androidVersion, color = InjectorColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                 }
+                StatusPill("ARM64", InjectorColors.Primary)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HeroStatTile(
+                    label = "SoC / Hardware",
+                    value = systemStatus.hardwareSoc.ifBlank { "arm64" },
+                    accent = InjectorColors.TextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                HeroStatTile(
+                    label = "Vulkan Stock",
+                    value = systemStatus.roHardwareVulkan.ifBlank { "default" },
+                    accent = InjectorColors.Vulkan,
+                    modifier = Modifier.weight(1f)
+                )
+                HeroStatTile(
+                    label = "EGL Stock",
+                    value = systemStatus.roHardwareEgl.ifBlank { "default" },
+                    accent = InjectorColors.Angle,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
@@ -109,47 +133,103 @@ fun DriversScreen(
             val accent = if (probeResult.success) InjectorColors.Success else InjectorColors.Danger
             InjectorCard(
                 modifier = Modifier.fillMaxWidth(),
-                accentBorder = accent.copy(alpha = 0.6f)
+                accentBorder = accent.copy(alpha = 0.65f),
+                accentGlow = accent
             ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Icon(
-                        if (probeResult.success) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        "Teste Nativo AdrenoTools · ${probeResult.driverLabel}",
-                        color = InjectorColors.TextPrimary,
-                        style = MaterialTheme.typography.titleSmall
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            if (probeResult.success) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Probe AdrenoTools Nativo",
+                                color = InjectorColors.TextPrimary,
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                probeResult.driverLabel,
+                                color = InjectorColors.TextMuted,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    StatusPill(if (probeResult.success) "${probeResult.elapsedMs}ms" else "ERRO", accent, leadingDot = true)
                 }
+
                 if (probeResult.success) {
-                    Text(
-                        "GPU: ${probeResult.deviceName}\nVulkan API: ${probeResult.apiVersion} · ${probeResult.extensionCount} extensões\nDriver: ${probeResult.driverName} (${probeResult.driverInfo}) · ${probeResult.elapsedMs}ms",
-                        color = InjectorColors.TextPrimary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        HeroStatTile("Vulkan API", probeResult.apiVersion, InjectorColors.Success, Modifier.weight(1f))
+                        HeroStatTile("Extensões", "${probeResult.extensionCount}", InjectorColors.Primary, Modifier.weight(1f))
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(InjectorColors.Surface)
+                            .border(1.dp, InjectorColors.BorderSubtle, RoundedCornerShape(12.dp))
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            "GPU: ${probeResult.deviceName}\nDriver: ${probeResult.driverName} (${probeResult.driverInfo})",
+                            color = InjectorColors.TextPrimary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 } else {
                     Text("Falhou: ${probeResult.error}", color = InjectorColors.Danger, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
 
-        Text("Drivers Importados (${drivers.size})", color = InjectorColors.TextSecondary, style = MaterialTheme.typography.labelLarge)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "Biblioteca de Drivers",
+                color = InjectorColors.TextSecondary,
+                style = MaterialTheme.typography.labelLarge
+            )
+            StatusPill("${drivers.size} importado(s)", InjectorColors.Vulkan)
+        }
 
         if (drivers.isEmpty()) {
             InjectorCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.FolderZip, contentDescription = null, tint = InjectorColors.Vulkan)
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(InjectorColors.Vulkan.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.FolderZip, contentDescription = null, tint = InjectorColors.Vulkan, modifier = Modifier.size(26.dp))
+                    }
+                    Text("Nenhum driver importado", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "Nenhum driver importado ainda. Toque em \"Importar .zip\" para carregar um pacote PanVK ou Turnip (.adpkg.zip) e testá-lo nativamente no app!",
+                        "Toque em \"Importar\" no topo para carregar um pacote PanVK ou Turnip (.adpkg.zip) e testá-lo nativamente!",
                         color = InjectorColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -159,23 +239,42 @@ fun DriversScreen(
             drivers.forEach { drv ->
                 InjectorCard(
                     modifier = Modifier.fillMaxWidth(),
-                    accentBorder = InjectorColors.Vulkan.copy(alpha = 0.4f)
+                    accentBorder = InjectorColors.Vulkan.copy(alpha = 0.45f)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            InjectorColors.Vulkan.copy(alpha = 0.28f),
+                                            InjectorColors.Primary.copy(alpha = 0.14f)
+                                        )
+                                    )
+                                )
+                                .border(1.dp, InjectorColors.Vulkan.copy(alpha = 0.4f), RoundedCornerShape(13.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.FolderZip, contentDescription = null, tint = InjectorColors.Vulkan, modifier = Modifier.size(22.dp))
+                        }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(drv.name, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
                                 "${drv.primaryLibName} · ${drv.sizeBytes / 1024} KB · ${drv.author}",
                                 color = InjectorColors.TextMuted,
-                                style = MaterialTheme.typography.labelMedium
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         IconButton(onClick = { onDeleteDriver(drv.id) }, enabled = !busy) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Excluir", tint = InjectorColors.Danger, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Excluir", tint = InjectorColors.Danger, modifier = Modifier.size(19.dp))
                         }
                     }
 
@@ -192,20 +291,20 @@ fun DriversScreen(
                     FilledTonalButton(
                         onClick = { onProbeDriver(drv) },
                         enabled = !busy,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth().height(42.dp),
+                        shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = InjectorColors.Vulkan.copy(alpha = 0.16f),
                             contentColor = InjectorColors.Vulkan
                         )
                     ) {
-                        Icon(Icons.Rounded.Science, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Science, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Testar Driver (AdrenoTools Nativo)", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
     }
 }

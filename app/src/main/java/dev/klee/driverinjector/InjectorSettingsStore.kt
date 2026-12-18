@@ -59,8 +59,22 @@ data class AppDriverRule(
     val appLabel: String,
     val vulkanDriverId: String = "SYSTEM",
     val forceVulkanAngle: Boolean = false,
-    val envVars: Map<String, String> = emptyMap()
-)
+    val envVars: Map<String, String> = emptyMap(),
+    val preserveOriginalSignature: Boolean = true,
+    val originalSigSha256: String = "",
+    val originalSigSubject: String = "",
+    val originalSigBase64: String = ""
+) {
+    fun toSavedSignatureInfo(): dev.klee.driverinjector.patcher.OriginalSignatureInfo? {
+        if (originalSigBase64.isBlank()) return null
+        return dev.klee.driverinjector.patcher.OriginalSignatureInfo(
+            certsBase64 = listOf(originalSigBase64),
+            sha256 = originalSigSha256,
+            subject = originalSigSubject,
+            scheme = "saved"
+        )
+    }
+}
 
 data class InstalledAppEntry(
     val packageName: String,
@@ -106,7 +120,11 @@ class InjectorSettingsStore(context: Context) {
                             appLabel = o.optString("appLabel", o.getString("packageName")),
                             vulkanDriverId = o.optString("vulkanDriverId", "SYSTEM"),
                             forceVulkanAngle = o.optBoolean("forceVulkanAngle", false),
-                            envVars = envMap
+                            envVars = envMap,
+                            preserveOriginalSignature = o.optBoolean("preserveOriginalSignature", true),
+                            originalSigSha256 = o.optString("originalSigSha256", ""),
+                            originalSigSubject = o.optString("originalSigSubject", ""),
+                            originalSigBase64 = o.optString("originalSigBase64", "")
                         )
                     )
                 }
@@ -125,6 +143,10 @@ class InjectorSettingsStore(context: Context) {
                     put("appLabel", r.appLabel)
                     put("vulkanDriverId", r.vulkanDriverId)
                     put("forceVulkanAngle", r.forceVulkanAngle)
+                    put("preserveOriginalSignature", r.preserveOriginalSignature)
+                    if (r.originalSigSha256.isNotBlank()) put("originalSigSha256", r.originalSigSha256)
+                    if (r.originalSigSubject.isNotBlank()) put("originalSigSubject", r.originalSigSubject)
+                    if (r.originalSigBase64.isNotBlank()) put("originalSigBase64", r.originalSigBase64)
                     if (r.envVars.isNotEmpty()) {
                         val envObj = JSONObject()
                         r.envVars.forEach { (k, v) -> if (k.isNotBlank()) envObj.put(k, v) }

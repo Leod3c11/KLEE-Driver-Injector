@@ -47,4 +47,18 @@ object ApkSignerUtil {
 
         signer.sign()
     }
+
+    @Volatile
+    private var cachedKleeSha256: String? = null
+
+    fun kleeCertSha256(): String? {
+        cachedKleeSha256?.let { return it }
+        return runCatching {
+            val ksStream = ApkSignerUtil::class.java.getResourceAsStream(KEYSTORE_RESOURCE) ?: return null
+            val keyStore = KeyStore.getInstance("PKCS12")
+            ksStream.use { keyStore.load(it, STORE_PASS.toCharArray()) }
+            val cert = keyStore.getCertificateChain(KEY_ALIAS)?.firstOrNull() as? X509Certificate ?: return null
+            OriginalSignatureExtractor.sha256Colon(cert.encoded).also { cachedKleeSha256 = it }
+        }.getOrNull()
+    }
 }

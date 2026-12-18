@@ -6,17 +6,27 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -86,6 +96,13 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
         )
     }
 
+    val effectiveRoot = systemStatus.hasRoot && !forceNoRoot
+    val ambientAccent = when {
+        effectiveRoot -> InjectorColors.Success
+        systemStatus.hasShizuku -> InjectorColors.Angle
+        else -> InjectorColors.Vulkan
+    }
+
     LaunchedEffect(installEvent?.id) {
         installEvent?.let { vm.onInstallEventHandled(it) }
     }
@@ -104,103 +121,200 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
         }
     }
 
-    Scaffold(
-        containerColor = InjectorColors.Background,
-        bottomBar = {
-            NavigationBar(containerColor = InjectorColors.Surface, tonalElevation = 0.dp) {
-                tabs.forEach { tab ->
-                    val selected = currentTab == tab.route
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { currentTab = tab.route },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = InjectorColors.Primary,
-                            selectedTextColor = InjectorColors.Primary,
-                            indicatorColor = InjectorColors.Primary.copy(alpha = 0.16f),
-                            unselectedIconColor = InjectorColors.TextMuted,
-                            unselectedTextColor = InjectorColors.TextMuted
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(InjectorColors.Background)
+    ) {
+        // Subtle ambient top-edge gradient aura tinted by active engine mode
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(260.dp)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            ambientAccent.copy(alpha = 0.12f),
+                            InjectorColors.Vulkan.copy(alpha = 0.04f),
+                            Color.Transparent
                         )
                     )
+                )
+        )
+
+        Scaffold(
+            containerColor = Color.Transparent,
+            bottomBar = {
+                FloatingPillBottomBar(
+                    tabs = tabs,
+                    currentRoute = currentTab,
+                    onSelect = { currentTab = it }
+                )
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (busy) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().height(2.5.dp),
+                        color = InjectorColors.Primary,
+                        trackColor = InjectorColors.Surface
+                    )
+                }
+
+                AnimatedVisibility(visible = feedback != null, enter = fadeIn(), exit = fadeOut()) {
+                    feedback?.let { fb ->
+                        FeedbackBanner(
+                            feedback = fb,
+                            onDismiss = vm::dismissFeedback,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+
+                Box(modifier = Modifier.weight(1f)) {
+                    AnimatedContent(
+                        targetState = currentTab,
+                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                        label = "tabTransition"
+                    ) { tabRoute ->
+                        when (tabRoute) {
+                            "APPS" -> AppsScreen(
+                                systemStatus = systemStatus,
+                                forceNoRootMode = forceNoRoot,
+                                rules = rules,
+                                installedApps = installedApps,
+                                drivers = drivers,
+                                patchedPackages = patchedPackages,
+                                installedRulePackages = installedRulePackages,
+                                rootBackupPackages = rootBackups,
+                                noRootBundles = noRootBundles,
+                                externalPreview = externalPreview,
+                                externalBundle = externalBundle,
+                                appGraphicsApis = appApis,
+                                lastVerification = verification,
+                                progressText = progressText,
+                                busy = busy,
+                                onToggleForceNoRoot = vm::setForceNoRootMode,
+                                onRecheckRoot = vm::recheckRoot,
+                                onRequestShizuku = vm::requestShizukuPermission,
+                                onLoadApps = vm::loadInstalledApps,
+                                onDetectApi = vm::detectGraphicsApiForPackage,
+                                onSaveRule = vm::saveRule,
+                                onDeleteRule = vm::deleteRule,
+                                onInjectRoot = vm::injectAppRoot,
+                                onRestoreRoot = vm::restoreOriginalRoot,
+                                onLaunchApp = vm::launchApp,
+                                onVerifyNow = vm::verifyNow,
+                                onBuildNoRootApk = vm::buildNoRootApk,
+                                onInstallNoRootApk = vm::installNoRootBundle,
+                                onUninstallOriginal = vm::requestUninstallOriginal,
+                                onApplyAngleNow = vm::applyAngleNow,
+                                onCopyAdbAngle = vm::copyAdbAngleCommand,
+                                onInspectExternalArchive = vm::inspectExternalArchive,
+                                onDismissExternalPreview = vm::dismissExternalPreview,
+                                onPatchExternalArchive = vm::patchExternalArchive,
+                                onInstallExternalBundle = vm::installExternalBundle,
+                                onDismissExternalBundle = vm::dismissExternalBundle
+                            )
+                            "DRIVERS" -> DriversScreen(
+                                drivers = drivers,
+                                systemStatus = systemStatus,
+                                probeResult = probeResult,
+                                busy = busy,
+                                onImportZip = vm::importDriverZip,
+                                onProbeDriver = vm::probeDriver,
+                                onDeleteDriver = vm::deleteDriver
+                            )
+                            "LOGS" -> LogsScreen(
+                                logs = logs,
+                                lastVerification = verification,
+                                busy = busy,
+                                onExportLog = vm::exportDiagnosticLog,
+                                onClearLogs = vm::clearLogs
+                            )
+                        }
+                    }
                 }
             }
         }
-    ) { innerPadding ->
-        Column(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            if (busy) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = InjectorColors.Primary,
-                    trackColor = InjectorColors.Surface
+    }
+}
+
+@Composable
+private fun FloatingPillBottomBar(
+    tabs: List<NavTab>,
+    currentRoute: String,
+    onSelect: (String) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(InjectorColors.Surface.copy(alpha = 0.96f))
+                .border(
+                    width = 1.dp,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            InjectorColors.Border.copy(alpha = 0.9f),
+                            InjectorColors.BorderSubtle.copy(alpha = 0.5f)
+                        )
+                    ),
+                    shape = RoundedCornerShape(24.dp)
                 )
-            }
-
-            AnimatedVisibility(visible = feedback != null, enter = fadeIn(), exit = fadeOut()) {
-                feedback?.let { fb ->
-                    FeedbackBanner(
-                        feedback = fb,
-                        onDismiss = vm::dismissFeedback,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { tab ->
+                val selected = currentRoute == tab.route
+                val activeBrush = Brush.horizontalGradient(
+                    listOf(
+                        InjectorColors.Primary.copy(alpha = 0.22f),
+                        InjectorColors.Vulkan.copy(alpha = 0.22f)
                     )
-                }
-            }
-
-            Box(modifier = Modifier.weight(1f)) {
-                when (currentTab) {
-                    "APPS" -> AppsScreen(
-                        systemStatus = systemStatus,
-                        forceNoRootMode = forceNoRoot,
-                        rules = rules,
-                        installedApps = installedApps,
-                        drivers = drivers,
-                        patchedPackages = patchedPackages,
-                        installedRulePackages = installedRulePackages,
-                        rootBackupPackages = rootBackups,
-                        noRootBundles = noRootBundles,
-                        externalPreview = externalPreview,
-                        externalBundle = externalBundle,
-                        appGraphicsApis = appApis,
-                        lastVerification = verification,
-                        progressText = progressText,
-                        busy = busy,
-                        onToggleForceNoRoot = vm::setForceNoRootMode,
-                        onRecheckRoot = vm::recheckRoot,
-                        onRequestShizuku = vm::requestShizukuPermission,
-                        onLoadApps = vm::loadInstalledApps,
-                        onDetectApi = vm::detectGraphicsApiForPackage,
-                        onSaveRule = vm::saveRule,
-                        onDeleteRule = vm::deleteRule,
-                        onInjectRoot = vm::injectAppRoot,
-                        onRestoreRoot = vm::restoreOriginalRoot,
-                        onLaunchApp = vm::launchApp,
-                        onVerifyNow = vm::verifyNow,
-                        onBuildNoRootApk = vm::buildNoRootApk,
-                        onInstallNoRootApk = vm::installNoRootBundle,
-                        onUninstallOriginal = vm::requestUninstallOriginal,
-                        onApplyAngleNow = vm::applyAngleNow,
-                        onCopyAdbAngle = vm::copyAdbAngleCommand,
-                        onInspectExternalArchive = vm::inspectExternalArchive,
-                        onDismissExternalPreview = vm::dismissExternalPreview,
-                        onPatchExternalArchive = vm::patchExternalArchive,
-                        onInstallExternalBundle = vm::installExternalBundle,
-                        onDismissExternalBundle = vm::dismissExternalBundle
+                )
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(18.dp))
+                        .then(
+                            if (selected) {
+                                Modifier
+                                    .background(activeBrush)
+                                    .border(1.dp, InjectorColors.Primary.copy(alpha = 0.42f), RoundedCornerShape(18.dp))
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .clickable { onSelect(tab.route) }
+                        .padding(vertical = 10.dp, horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = tab.icon,
+                        contentDescription = tab.label,
+                        tint = if (selected) InjectorColors.Primary else InjectorColors.TextMuted,
+                        modifier = Modifier.size(20.dp)
                     )
-                    "DRIVERS" -> DriversScreen(
-                        drivers = drivers,
-                        systemStatus = systemStatus,
-                        probeResult = probeResult,
-                        busy = busy,
-                        onImportZip = vm::importDriverZip,
-                        onProbeDriver = vm::probeDriver,
-                        onDeleteDriver = vm::deleteDriver
-                    )
-                    "LOGS" -> LogsScreen(
-                        logs = logs,
-                        lastVerification = verification,
-                        busy = busy,
-                        onExportLog = vm::exportDiagnosticLog,
-                        onClearLogs = vm::clearLogs
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = tab.label,
+                        color = if (selected) InjectorColors.TextPrimary else InjectorColors.TextMuted,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1
                     )
                 }
             }

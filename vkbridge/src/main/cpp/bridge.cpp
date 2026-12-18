@@ -163,6 +163,60 @@ Java_dev_klee_driverinjector_bootstrap_KleeVulkanAppComponentFactory_nativeSetEn
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
+Java_dev_klee_driverinjector_bootstrap_KleeVulkanAppComponentFactory_nativeReplaceStaticObjectField(
+    JNIEnv *env,
+    jclass /* clazz */,
+    jclass targetClass,
+    jstring fieldName,
+    jstring fieldSig,
+    jobject newValue
+) {
+    if (!targetClass || !fieldName || !fieldSig) return JNI_FALSE;
+    std::string name = jstrToStd(env, fieldName);
+    std::string sig = jstrToStd(env, fieldSig);
+    jfieldID fid = env->GetStaticFieldID(targetClass, name.c_str(), sig.c_str());
+    if (env->ExceptionCheck() || !fid) {
+        env->ExceptionClear();
+        return JNI_FALSE;
+    }
+    env->SetStaticObjectField(targetClass, fid, newValue);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return JNI_FALSE;
+    }
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_dev_klee_driverinjector_bootstrap_KleeVulkanAppComponentFactory_nativeReplaceObjectField(
+    JNIEnv *env,
+    jclass /* clazz */,
+    jobject targetObj,
+    jstring fieldName,
+    jstring fieldSig,
+    jobject newValue
+) {
+    if (!targetObj || !fieldName || !fieldSig) return JNI_FALSE;
+    jclass targetClass = env->GetObjectClass(targetObj);
+    if (!targetClass) return JNI_FALSE;
+    std::string name = jstrToStd(env, fieldName);
+    std::string sig = jstrToStd(env, fieldSig);
+    jfieldID fid = env->GetFieldID(targetClass, name.c_str(), sig.c_str());
+    if (env->ExceptionCheck() || !fid) {
+        env->ExceptionClear();
+        env->DeleteLocalRef(targetClass);
+        return JNI_FALSE;
+    }
+    env->SetObjectField(targetObj, fid, newValue);
+    env->DeleteLocalRef(targetClass);
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return JNI_FALSE;
+    }
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
 Java_dev_klee_driverinjector_bootstrap_KleeVulkanAppComponentFactory_nativeInit(
     JNIEnv *env,
     jclass /* clazz */,
