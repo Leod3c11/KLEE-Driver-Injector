@@ -1029,7 +1029,7 @@ object DriverInjectorEngine {
         lastVerification: VulkanVerificationResult?,
         logs: List<ActionLogEntry>
     ): String = buildString {
-        appendLine("=== KLEE Driver Injector v1.6.2 - Relatório de Diagnóstico ===")
+        appendLine("=== KLEE Driver Injector v1.6.3 - Relatório de Diagnóstico ===")
         appendLine("Dispositivo: ${status.deviceModel} (${status.hardwareSoc})")
         appendLine("Sistema: ${status.androidVersion}")
         appendLine("Modo: ${status.rootDetail}")
@@ -1079,7 +1079,7 @@ object DriverInjectorEngine {
         logs.forEach { l ->
             appendLine("[${if (l.isError) "ERR" else "OK "} ${l.timestamp}] ${l.action} => ${l.detail}")
         }
-        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.6.2 ===")
+        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.6.3 ===")
     }
 
     // ---------- Internal Privileged Install Helpers (Root) ----------

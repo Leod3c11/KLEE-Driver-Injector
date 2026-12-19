@@ -138,8 +138,9 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     fun setForceNoRootMode(forceNoRoot: Boolean) {
         settingsStore.saveForceNoRootMode(forceNoRoot)
         _forceNoRootMode.value = forceNoRoot
+        embeddedTerminal.syncEnvironmentHints(isEffectiveRootMode())
         showInfo(
-            if (forceNoRoot) "Modo Sem Root ativado (gera APK com driver embutido para instalar ou compartilhar)."
+            if (forceNoRoot) "Modo Sem Root ativado (gera APK com driver embutido e compila PanVK via PRoot)."
             else if (_systemStatus.value.hasRoot) "Modo Root automático ativado (1-toque & troca instantânea)."
             else "Dispositivo sem Root detectado — usando Modo Sem Root."
         )
@@ -191,7 +192,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         val ctx = getApplication<Application>().applicationContext
         val status = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell) }
         _systemStatus.value = status
-        embeddedTerminal.syncEnvironmentHints(status.hasRoot)
+        embeddedTerminal.syncEnvironmentHints(isEffectiveRootMode())
         _drivers.value = driverStore.loadDrivers()
         refreshPatchedStatesInternal(ctx)
         detectGraphicsApisForRulesInternal(ctx)
@@ -438,7 +439,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun runTerminalAutoSetup() {
-        embeddedTerminal.runAutoSetupEnvironment(_systemStatus.value.hasRoot)
+        embeddedTerminal.runAutoSetupEnvironment(isEffectiveRootMode())
     }
 
     fun runTerminalBuildPanvk(recipe: PanvkBuildRecipe) {

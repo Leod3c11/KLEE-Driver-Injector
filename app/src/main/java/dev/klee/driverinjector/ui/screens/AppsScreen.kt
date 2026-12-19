@@ -131,7 +131,7 @@ fun AppsScreen(
         SectionHeader(
             title = "KLEE Injector",
             subtitle = "PanVK Forge · Wrapper Lab · Sem Zygisk",
-            badge = "v1.6.2",
+            badge = "v1.6.3",
             icon = Icons.Rounded.Memory,
             iconAccent = modeAccent
         )

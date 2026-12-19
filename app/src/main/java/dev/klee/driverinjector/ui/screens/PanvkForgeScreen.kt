@@ -864,8 +864,11 @@ fun PanvkForgeScreen(
                             Text("Compilador Local Automático", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                             Text(
                                 if (terminalState.running) terminalState.activeLabel.ifBlank { "Executando..." }
-                                else if (terminalState.envReady) "Ubuntu 24.04 ARM64 + LLVM 18 + NDK r30 prontos ✓"
-                                else "100% automático no app · 2 passos (baixar → compilar)",
+                                else if (terminalState.envReady) {
+                                    "${if (terminalState.useRootShell) "Root Chroot" else "PRoot Sem Root"} · Ubuntu 24.04 + LLVM 18 + NDK r30 ✓"
+                                } else {
+                                    "${if (terminalState.useRootShell) "Root Chroot" else "PRoot Sem Root"} · 2 passos (baixar → compilar)"
+                                },
                                 color = if (terminalState.envReady && !terminalState.running) InjectorColors.SuccessBright else InjectorColors.TextMuted,
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
@@ -877,7 +880,7 @@ fun PanvkForgeScreen(
                         val (pillTxt, pillCol) = when {
                             terminalState.running -> "RODANDO" to InjectorColors.Panvk
                             terminalState.envReady -> "AMBIENTE PRONTO" to InjectorColors.Success
-                            else -> "NÃO INSTALADO" to InjectorColors.Warning
+                            else -> "SEM ROOT OK" to InjectorColors.Primary
                         }
                         StatusPill(pillTxt, pillCol, leadingDot = true)
                         IconButton(onClick = onCopyTerminalOutput, modifier = Modifier.size(30.dp)) {
@@ -955,7 +958,7 @@ fun PanvkForgeScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Text(
-                                "Baixa e instala automaticamente Ubuntu 24.04 ARM64 (~30 MB), Clang/LLVM 18, Meson, Ninja, Glslang e Android NDK r30 ARM64 (~160 MB) direto no aparelho.",
+                                "Funciona SEM ROOT (PRoot integrado)! Baixa e instala automaticamente Ubuntu 24.04 ARM64 (~30 MB), Clang/LLVM 18, Meson, Ninja, Glslang e Android NDK r30 ARM64 (~160 MB) direto no app.",
                                 color = InjectorColors.TextMuted,
                                 style = MaterialTheme.typography.labelSmall
                             )
@@ -977,7 +980,7 @@ fun PanvkForgeScreen(
                                 ) {
                                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = InjectorColors.Success, modifier = Modifier.size(16.dp))
                                     Text(
-                                        "1. Ambiente Ubuntu ARM64 + NDK r30 Pronto",
+                                        "1. Ambiente Ubuntu ARM64 + NDK r30 Pronto (${if (terminalState.useRootShell) "Root" else "PRoot"})",
                                         color = InjectorColors.SuccessBright,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
@@ -1014,20 +1017,20 @@ fun PanvkForgeScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    FilterChip(
+                        selected = !terminalState.useRootShell,
+                        onClick = { onSetTerminalUseRoot(false) },
+                        enabled = !terminalState.running,
+                        label = { Text("PRoot (Sem Root)", style = MaterialTheme.typography.labelSmall) }
+                    )
                     if (hasRoot) {
                         FilterChip(
                             selected = terminalState.useRootShell,
                             onClick = { onSetTerminalUseRoot(true) },
                             enabled = !terminalState.running,
-                            label = { Text("Ubuntu Chroot (Root)", style = MaterialTheme.typography.labelSmall) }
+                            label = { Text("Root Chroot (Rápido)", style = MaterialTheme.typography.labelSmall) }
                         )
                     }
-                    FilterChip(
-                        selected = !terminalState.useRootShell,
-                        onClick = { onSetTerminalUseRoot(false) },
-                        enabled = !terminalState.running,
-                        label = { Text("Sandbox App", style = MaterialTheme.typography.labelSmall) }
-                    )
                     FilledTonalButton(
                         onClick = onRunTerminalAudit,
                         enabled = !terminalState.running,
