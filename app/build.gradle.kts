@@ -15,8 +15,8 @@ android {
         // permitting no-root PRoot execution of Ubuntu 24.04 ARM64 compilers inside app storage.
         @Suppress("ExpiredTargetSdkVersion")
         targetSdk = 28
-        versionCode = 20
-        versionName = "1.6.7"
+        versionCode = 21
+        versionName = "1.6.8"
 
         ndk {
             abiFilters += "arm64-v8a"

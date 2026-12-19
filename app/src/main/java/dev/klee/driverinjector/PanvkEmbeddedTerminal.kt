@@ -98,6 +98,8 @@ class PanvkEmbeddedTerminal(
     private var activeProcess: Process? = null
     private var activeJob: Job? = null
     private var lastKnownHasRoot: Boolean = false
+    private val fullLogLock = Any()
+    private val fullLogHistory = ArrayDeque<String>(4096)
 
     private val _state = MutableStateFlow(
         EmbeddedTerminalState(
@@ -147,6 +149,7 @@ class PanvkEmbeddedTerminal(
     }
 
     fun clear() {
+        synchronized(fullLogLock) { fullLogHistory.clear() }
         _state.value = _state.value.copy(
             lines = listOf(
                 TerminalLine(lineSeq++, "[Terminal limpo · ${timeFmt.format(Date())}]", TerminalLineKind.HEADER)
@@ -155,7 +158,90 @@ class PanvkEmbeddedTerminal(
         )
     }
 
-    fun exportText(): String = _state.value.lines.joinToString("\n") { it.text }
+    fun exportText(): String {
+        val captured = synchronized(fullLogLock) {
+            if (fullLogHistory.isNotEmpty()) fullLogHistory.joinToString("\n") else null
+        }
+        return captured ?: _state.value.lines.joinToString("\n") { it.text }
+    }
+
+    fun buildCompilationLogReport(
+        telemetry: PanvkHardwareTelemetry,
+        recipe: PanvkBuildRecipe?
+    ): String {
+        val st = _state.value
+        val nowIso = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.US).format(Date())
+        val termText = exportText()
+        val mesonLog = findLatestMesonLog(st.useRootShell && lastKnownHasRoot)
+
+        return buildString {
+            appendLine("=== KLEE PanVK Forge — Driver Compilation Log (v1.6.8) ===")
+            appendLine("Timestamp: $nowIso")
+            appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (${android.os.Build.DEVICE})")
+            appendLine("Fingerprint: ${android.os.Build.FINGERPRINT}")
+            appendLine("GPU: ${telemetry.gpuName} · ${telemetry.archFamily} (${telemetry.archVersion}) · Backend: ${telemetry.backendType}")
+            appendLine("SoC: ${telemetry.socHardware} · Page Size: ${telemetry.pageSizeKb} KB · Android SDK: ${telemetry.androidSdk}")
+            appendLine("/dev/mali0: ${telemetry.devMaliPresent} · Recommended Profile: ${telemetry.recommendedProfileId}")
+            appendLine("Engine Mode: ${if (st.useRootShell) "Root Chroot" else "PRoot (No-Root)"} · hasRoot=$lastKnownHasRoot · prootAvailable=${st.prootAvailable}")
+            appendLine("Environment Ready: ${st.envReady} · NDK ARM64: ${st.ndkArm64Detected} · Running: ${st.running}")
+            appendLine("Last Exit Code: ${st.lastExitCode ?: "n/a"} · Detected ZIP: ${st.detectedZipPath ?: "none"}")
+            appendLine("WorkDir: ${st.workDirPath}")
+            if (recipe != null) {
+                appendLine()
+                appendLine("--- Active PanVK Build Recipe ---")
+                appendLine("buildName=${recipe.buildName}")
+                appendLine("sourcePreset=${recipe.sourcePreset} · customRepoUrl=${recipe.customRepoUrl.ifBlank { "(default)" }} · gitRef=${recipe.gitRef.ifBlank { "(default)" }}")
+                appendLine("archProfile=${recipe.archProfile} · buildType=${recipe.buildType} · androidApi=${recipe.androidApi} · cpuTuning=${recipe.cpuTuning}")
+                appendLine("align16k=${recipe.align16k} · enableGralloc=${recipe.enableGralloc} · enableLto=${recipe.enableLto} · stripSymbols=${recipe.stripSymbols}")
+                if (recipe.customPatchUrl.isNotBlank()) appendLine("customPatchUrl=${recipe.customPatchUrl}")
+                if (recipe.extraMesonArgs.isNotBlank()) appendLine("extraMesonArgs=${recipe.extraMesonArgs}")
+            }
+            appendLine()
+            appendLine("--- Full Terminal Compilation Output ---")
+            appendLine(termText)
+            if (mesonLog != null) {
+                appendLine()
+                appendLine("--- Latest meson-log.txt (${mesonLog.first}) ---")
+                appendLine(mesonLog.second)
+            }
+            appendLine()
+            appendLine("=== END OF KLEE PANVK COMPILATION LOG (v1.6.8) ===")
+        }
+    }
+
+    private fun findLatestMesonLog(checkRootChroot: Boolean): Pair<String, String>? {
+        // 1. Check PRoot rootfs inside app storage (no root needed)
+        val prootRoot = File(prootRootfsDir, "root")
+        val latestLocal = runCatching {
+            if (prootRoot.isDirectory) {
+                prootRoot.walkTopDown()
+                    .maxDepth(5)
+                    .filter { it.isFile && it.name == "meson-log.txt" }
+                    .maxByOrNull { it.lastModified() }
+            } else null
+        }.getOrNull()
+        if (latestLocal != null && latestLocal.canRead()) {
+            val tail = runCatching {
+                latestLocal.readLines().takeLast(350).joinToString("\n")
+            }.getOrNull()
+            if (!tail.isNullOrBlank()) {
+                return latestLocal.absolutePath to tail
+            }
+        }
+        // 2. Check Root Chroot if active
+        if (checkRootChroot) {
+            val foundPath = runQuickRootCheck(
+                "ls -t $CHROOT_ROOTFS_DIR/root/panvk_work_*/src/build-*/meson-logs/meson-log.txt 2>/dev/null | head -n 1"
+            ).trim()
+            if (foundPath.isNotBlank()) {
+                val tail = runQuickRootCheck("tail -n 350 '$foundPath' 2>/dev/null")
+                if (tail.isNotBlank()) {
+                    return foundPath to tail
+                }
+            }
+        }
+        return null
+    }
 
     fun stopActiveProcess() {
         val proc = activeProcess
@@ -907,7 +993,7 @@ class PanvkEmbeddedTerminal(
             val conn = (URL(UBUNTU_SUMS_URL).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
                 readTimeout = 10_000
-                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.7")
+                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.8")
             }
             try {
                 if (conn.responseCode in 200..299) {
@@ -935,7 +1021,7 @@ class PanvkEmbeddedTerminal(
                 instanceFollowRedirects = false
                 connectTimeout = 20_000
                 readTimeout = 60_000
-                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.7")
+                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.8")
             }
             val code = conn.responseCode
             if (code in 301..308) {
@@ -1072,6 +1158,10 @@ class PanvkEmbeddedTerminal(
     }
 
     private fun appendLine(text: String, kind: TerminalLineKind) {
+        synchronized(fullLogLock) {
+            if (fullLogHistory.size >= 15_000) fullLogHistory.removeFirst()
+            fullLogHistory.addLast(text)
+        }
         val next = TerminalLine(lineSeq++, text, kind)
         val updated = (_state.value.lines + next).takeLast(1400)
         _state.value = _state.value.copy(lines = updated)

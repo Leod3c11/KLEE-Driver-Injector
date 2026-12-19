@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import dev.klee.driverinjector.EmbeddedTerminalState
 import dev.klee.driverinjector.PanvkBuildRecipe
 import dev.klee.driverinjector.PanvkCloudConfig
@@ -73,6 +75,7 @@ import dev.klee.driverinjector.ui.components.SectionHeader
 import dev.klee.driverinjector.ui.components.SelectorBox
 import dev.klee.driverinjector.ui.components.StatusPill
 import dev.klee.driverinjector.ui.theme.InjectorColors
+import java.io.File
 import java.util.Locale
 
 @Composable
@@ -104,6 +107,7 @@ fun PanvkForgeScreen(
     onStopTerminalProcess: () -> Unit,
     onClearTerminal: () -> Unit,
     onCopyTerminalOutput: () -> Unit,
+    onExportCompileLog: (PanvkBuildRecipe?, (File, String) -> Unit) -> Unit,
     onImportBuiltZip: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -840,6 +844,24 @@ fun PanvkForgeScreen(
             var showScriptPreview by remember { mutableStateOf(false) }
             val termScroll = rememberScrollState()
             val generatedScript = remember(currentRecipe) { PanvkForgeEngine.generateLocalBuildScript(currentRecipe) }
+            val shareCompileLog: () -> Unit = {
+                onExportCompileLog(currentRecipe) { file, _ ->
+                    runCatching {
+                        val uri = FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            file
+                        )
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            putExtra(Intent.EXTRA_SUBJECT, file.name)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, s.exportCompileLogBtn))
+                    }
+                }
+            }
 
             LaunchedEffect(terminalState.lines.size) {
                 termScroll.animateScrollTo(termScroll.maxValue)
@@ -878,13 +900,16 @@ fun PanvkForgeScreen(
                             )
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         val (pillTxt, pillCol) = when {
                             terminalState.running -> s.pillRunning to InjectorColors.Panvk
                             terminalState.envReady -> s.pillEnvReady to InjectorColors.Success
                             else -> s.pillNoRootOk to InjectorColors.Primary
                         }
                         StatusPill(pillTxt, pillCol, leadingDot = true)
+                        IconButton(onClick = shareCompileLog, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Rounded.Share, contentDescription = s.exportCompileLogBtn, tint = InjectorColors.Primary, modifier = Modifier.size(16.dp))
+                        }
                         IconButton(onClick = onCopyTerminalOutput, modifier = Modifier.size(30.dp)) {
                             Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = InjectorColors.TextSecondary, modifier = Modifier.size(16.dp))
                         }
@@ -1131,6 +1156,21 @@ fun PanvkForgeScreen(
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = s.executeDesc, modifier = Modifier.size(18.dp))
                     }
+                }
+
+                // 1-Tap Export & Share Compilation Log (.txt + meson-log.txt)
+                FilledTonalButton(
+                    onClick = shareCompileLog,
+                    shape = RoundedCornerShape(11.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = InjectorColors.Primary.copy(alpha = 0.16f),
+                        contentColor = InjectorColors.Primary
+                    ),
+                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(s.exportCompileLogBtn, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 }
 
                 // Auto-detected compiled .adpkg.zip ready to import!

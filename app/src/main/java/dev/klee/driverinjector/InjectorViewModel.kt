@@ -490,6 +490,39 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         showInfo("Saída do terminal copiada para a área de transferência!")
     }
 
+    fun exportPanvkCompileLog(recipe: PanvkBuildRecipe?, onReady: (File, String) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val ctx = getApplication<Application>().applicationContext
+                val report = withContext(Dispatchers.IO) {
+                    embeddedTerminal.buildCompilationLogReport(_panvkTelemetry.value, recipe)
+                }
+                val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                val logsDir = File(ctx.cacheDir, "logs").apply { mkdirs() }
+                val file = File(logsDir, "klee_panvk_compile_$ts.txt")
+                withContext(Dispatchers.IO) {
+                    file.writeText(report)
+                    // Also save a persistent copy in Download/KLEE-Driver-Injector when accessible
+                    runCatching {
+                        val dlDir = File(
+                            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
+                            "KLEE-Driver-Injector"
+                        )
+                        if (dlDir.exists() || dlDir.mkdirs()) {
+                            File(dlDir, file.name).writeText(report)
+                        }
+                    }
+                }
+                recordLog("Exportar Log PanVK", "Log de compilação gerado (${report.length} bytes)", false)
+                onReady(file, report)
+            } catch (t: Throwable) {
+                val msg = t.message ?: t.javaClass.simpleName
+                recordLog("Exportar Log PanVK", msg, true)
+                _feedback.value = UiFeedback(text = msg, isError = true)
+            }
+        }
+    }
+
     fun importZipFileFromTerminal(zipPath: String) = runTask {
         val f = File(zipPath)
         if (!f.isFile) error("Arquivo .zip não encontrado: $zipPath")
@@ -1050,7 +1083,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     fun exportDiagnosticLog(onReady: (File, String) -> Unit) = runTask {
         val ctx = getApplication<Application>().applicationContext
         val report = withContext(Dispatchers.IO) {
-            DriverInjectorEngine.buildDiagnosticReport(
+            val base = DriverInjectorEngine.buildDiagnosticReport(
                 status = _systemStatus.value,
                 drivers = _drivers.value,
                 rules = _rules.value,
@@ -1059,6 +1092,8 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
                 lastVerification = _verification.value,
                 logs = _logs.value
             )
+            val compileLog = embeddedTerminal.buildCompilationLogReport(_panvkTelemetry.value, null)
+            "$base\n\n$compileLog"
         }
         val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val logsDir = File(ctx.cacheDir, "logs").apply { mkdirs() }

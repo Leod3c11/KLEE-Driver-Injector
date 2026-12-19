@@ -321,6 +321,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                                     onStopTerminalProcess = vm::stopTerminalProcess,
                                     onClearTerminal = vm::clearTerminal,
                                     onCopyTerminalOutput = vm::copyTerminalOutput,
+                                    onExportCompileLog = vm::exportPanvkCompileLog,
                                     onImportBuiltZip = vm::importZipFileFromTerminal
                                 )
                                 "WRAPPER" -> WrapperLabScreen(

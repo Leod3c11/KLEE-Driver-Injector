@@ -1,5 +1,6 @@
 package dev.klee.driverinjector.i18n
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import java.util.Locale
 
@@ -34,299 +35,567 @@ enum class AppLanguage(
     }
 }
 
-data class AppStrings(
-    // Bottom Navigation
-    val navApps: String,
-    val navDrivers: String,
-    val navPanvk: String,
-    val navWrapper: String,
-    val navLogs: String,
+@Immutable
+class AppStrings internal constructor(b: Builder) {
+    val navApps: String = b.navApps
+    val navDrivers: String = b.navDrivers
+    val navPanvk: String = b.navPanvk
+    val navWrapper: String = b.navWrapper
+    val navLogs: String = b.navLogs
+    val langDialogTitle: String = b.langDialogTitle
+    val langDialogSubtitle: String = b.langDialogSubtitle
+    val langAutoLabel: String = b.langAutoLabel
+    val langAutoDetectedPrefix: String = b.langAutoDetectedPrefix
+    val closeBtn: String = b.closeBtn
+    val saveBtn: String = b.saveBtn
+    val cancelBtn: String = b.cancelBtn
+    val updateBtn: String = b.updateBtn
+    val importBtn: String = b.importBtn
+    val exportBtn: String = b.exportBtn
+    val clearBtn: String = b.clearBtn
+    val syncBtn: String = b.syncBtn
+    val removeBtn: String = b.removeBtn
+    val editLabel: String = b.editLabel
+    val addBtn: String = b.addBtn
+    val activeUnit: String = b.activeUnit
+    val errorPill: String = b.errorPill
+    val presentOk: String = b.presentOk
+    val absentLabel: String = b.absentLabel
+    val nativeOk: String = b.nativeOk
+    val extensionsLabel: String = b.extensionsLabel
+    val appsHeaderSubtitle: String = b.appsHeaderSubtitle
+    val addAppBtn: String = b.addAppBtn
+    val externalApkBtn: String = b.externalApkBtn
+    val modeRootTitle: String = b.modeRootTitle
+    val modeNoRootTitle: String = b.modeNoRootTitle
+    val modeRootBadge: String = b.modeRootBadge
+    val modeNoRootBadge: String = b.modeNoRootBadge
+    val noRootModeSubtitle: String = b.noRootModeSubtitle
+    val statApps: String = b.statApps
+    val statInjected: String = b.statInjected
+    val statDrivers: String = b.statDrivers
+    val exportNoRootSwitch: String = b.exportNoRootSwitch
+    val rootGrantHint: String = b.rootGrantHint
+    val recheckBtn: String = b.recheckBtn
+    val processingApk: String = b.processingApk
+    val externalApkReady: String = b.externalApkReady
+    val origSigPill: String = b.origSigPill
+    val xapkObbWarnPrefix: String = b.xapkObbWarnPrefix
+    val uninstallBtn: String = b.uninstallBtn
+    val installRoot1Tap: String = b.installRoot1Tap
+    val installApk2: String = b.installApk2
+    val installApkBtn: String = b.installApkBtn
+    val myAppsGames: String = b.myAppsGames
+    val configuredUnit: String = b.configuredUnit
+    val emptyAppsTitle: String = b.emptyAppsTitle
+    val emptyAppsBody: String = b.emptyAppsBody
+    val driverRemoved: String = b.driverRemoved
+    val vaultProtectedTitle: String = b.vaultProtectedTitle
+    val vaultAutoRestoreNote: String = b.vaultAutoRestoreNote
+    val relocateNowBtn: String = b.relocateNowBtn
+    val protectDataBtn: String = b.protectDataBtn
+    val relocateDataBtn: String = b.relocateDataBtn
+    val statusInjected: String = b.statusInjected
+    val statusPendingChanges: String = b.statusPendingChanges
+    val antiTamperPill: String = b.antiTamperPill
+    val sigSavedPill: String = b.sigSavedPill
+    val sigSpoofPill: String = b.sigSpoofPill
+    val pendingChangesWarn: String = b.pendingChangesWarn
+    val selectDriverFirst: String = b.selectDriverFirst
+    val generateUpdatedApk: String = b.generateUpdatedApk
+    val generatePatchedApk: String = b.generatePatchedApk
+    val noRootStep1Hint: String = b.noRootStep1Hint
+    val noRootPatchedHint: String = b.noRootPatchedHint
+    val noRootRemovedHint: String = b.noRootRemovedHint
+    val step1ProtectRemove: String = b.step1ProtectRemove
+    val step2Install: String = b.step2Install
+    val step2InstallRelocate: String = b.step2InstallRelocate
+    val openAppBtn: String = b.openAppBtn
+    val launchAppBtn: String = b.launchAppBtn
+    val verifyBtn: String = b.verifyBtn
+    val injectRoot1Tap: String = b.injectRoot1Tap
+    val updatePatchBtn: String = b.updatePatchBtn
+    val restoreBtn: String = b.restoreBtn
+    val confirmInjectTitlePrefix: String = b.confirmInjectTitlePrefix
+    val confirmBuildNoRootTitle: String = b.confirmBuildNoRootTitle
+    val antiTamperDetectedTitle: String = b.antiTamperDetectedTitle
+    val confirmSigLine: String = b.confirmSigLine
+    val confirmEnvLineSuffix: String = b.confirmEnvLineSuffix
+    val confirmRootSteps: String = b.confirmRootSteps
+    val confirmNoRootSteps: String = b.confirmNoRootSteps
+    val injectNowBtn: String = b.injectNowBtn
+    val buildApkBtn: String = b.buildApkBtn
+    val confirmRestoreTitle: String = b.confirmRestoreTitle
+    val confirmRestoreBody: String = b.confirmRestoreBody
+    val restoreOriginalBtn: String = b.restoreOriginalBtn
+    val preserveSigTitle: String = b.preserveSigTitle
+    val preserveSigDesc: String = b.preserveSigDesc
+    val savedOrigShaLabel: String = b.savedOrigShaLabel
+    val mesaEnvTitle: String = b.mesaEnvTitle
+    val envPlaceholder: String = b.envPlaceholder
+    val envFooterHint: String = b.envFooterHint
+    val pickAppTitle: String = b.pickAppTitle
+    val searchAppHint: String = b.searchAppHint
+    val appsFoundUnit: String = b.appsFoundUnit
+    val systemTag: String = b.systemTag
+    val systemDefault: String = b.systemDefault
+    val detectedApiTitle: String = b.detectedApiTitle
+    val angleRecOff: String = b.angleRecOff
+    val angleRecOn: String = b.angleRecOn
+    val angleRecHybrid: String = b.angleRecHybrid
+    val angleRecUi: String = b.angleRecUi
+    val inspectingLibs: String = b.inspectingLibs
+    val customDriverLabel: String = b.customDriverLabel
+    val forceAngleTitle: String = b.forceAngleTitle
+    val forceAngleRootSub: String = b.forceAngleRootSub
+    val forceAngleNoRootSub: String = b.forceAngleNoRootSub
+    val patchExternalTitle: String = b.patchExternalTitle
+    val bundleApksPrefix: String = b.bundleApksPrefix
+    val singleApkLabel: String = b.singleApkLabel
+    val obbDetectedTitle: String = b.obbDetectedTitle
+    val obbDetectedBodyPrefix: String = b.obbDetectedBodyPrefix
+    val noDriversImportedWarn: String = b.noDriversImportedWarn
+    val driverToEmbedLabel: String = b.driverToEmbedLabel
+    val addToAppsListLabel: String = b.addToAppsListLabel
+    val embedAndBuildBtn: String = b.embedAndBuildBtn
+    val driversTitle: String = b.driversTitle
+    val driversSubtitle: String = b.driversSubtitle
+    val probeCardTitle: String = b.probeCardTitle
+    val probeFailedPrefix: String = b.probeFailedPrefix
+    val driversLibraryTitle: String = b.driversLibraryTitle
+    val importedUnit: String = b.importedUnit
+    val testDriverBtn: String = b.testDriverBtn
+    val emptyDriversTitle: String = b.emptyDriversTitle
+    val emptyDriversBody: String = b.emptyDriversBody
+    val hardwareSocLabel: String = b.hardwareSocLabel
+    val vulkanStockLabel: String = b.vulkanStockLabel
+    val eglStockLabel: String = b.eglStockLabel
+    val panvkTitle: String = b.panvkTitle
+    val panvkSubtitle: String = b.panvkSubtitle
+    val nonMaliBadge: String = b.nonMaliBadge
+    val idealProfileLabel: String = b.idealProfileLabel
+    val pageApiLabel: String = b.pageApiLabel
+    val panvkModeCloud: String = b.panvkModeCloud
+    val panvkModeCommunity: String = b.panvkModeCommunity
+    val panvkModeLocal: String = b.panvkModeLocal
+    val panvkImportedTitle: String = b.panvkImportedTitle
+    val testPanvkNowBtn: String = b.testPanvkNowBtn
+    val buildRecipeTitle: String = b.buildRecipeTitle
+    val buildNameLabel: String = b.buildNameLabel
+    val panvkSourceTitle: String = b.panvkSourceTitle
+    val customGitUrlLabel: String = b.customGitUrlLabel
+    val maliArchProfileLabel: String = b.maliArchProfileLabel
+    val compilerOptLabel: String = b.compilerOptLabel
+    val optRelease: String = b.optRelease
+    val optDebugOpt: String = b.optDebugOpt
+    val optMinSize: String = b.optMinSize
+    val ndkTargetApiLabel: String = b.ndkTargetApiLabel
+    val cpuTuningLabel: String = b.cpuTuningLabel
+    val align16kTitle: String = b.align16kTitle
+    val align16kDesc: String = b.align16kDesc
+    val grallocTitle: String = b.grallocTitle
+    val grallocDesc: String = b.grallocDesc
+    val ltoTitle: String = b.ltoTitle
+    val ltoDesc: String = b.ltoDesc
+    val stripTitle: String = b.stripTitle
+    val stripDesc: String = b.stripDesc
+    val advancedSectionTitle: String = b.advancedSectionTitle
+    val branchTagLabel: String = b.branchTagLabel
+    val branchTagHint: String = b.branchTagHint
+    val extraMesonLabel: String = b.extraMesonLabel
+    val ghActionsTitle: String = b.ghActionsTitle
+    val tokenOkPill: String = b.tokenOkPill
+    val noTokenPill: String = b.noTokenPill
+    val ghActionsDesc: String = b.ghActionsDesc
+    val repoOwnerLabel: String = b.repoOwnerLabel
+    val branchLabel: String = b.branchLabel
+    val ghTokenLabel: String = b.ghTokenLabel
+    val publishReleaseTitle: String = b.publishReleaseTitle
+    val publishReleaseDesc: String = b.publishReleaseDesc
+    val saveTokenBtn: String = b.saveTokenBtn
+    val createTokenBtn: String = b.createTokenBtn
+    val compileCloudNowBtn: String = b.compileCloudNowBtn
+    val cloudMonitorTitle: String = b.cloudMonitorTitle
+    val noCloudRunsYet: String = b.noCloudRunsYet
+    val statusCompiling: String = b.statusCompiling
+    val statusDone: String = b.statusDone
+    val statusFailedPrefix: String = b.statusFailedPrefix
+    val utcStartPrefix: String = b.utcStartPrefix
+    val openGithubLogs: String = b.openGithubLogs
+    val yourCompiledBuilds: String = b.yourCompiledBuilds
+    val communityHubTitle: String = b.communityHubTitle
+    val communityHubDesc: String = b.communityHubDesc
+    val communityHubEmpty: String = b.communityHubEmpty
+    val yourBuildPill: String = b.yourBuildPill
+    val idealGpuPill: String = b.idealGpuPill
+    val downloadImportPrefix: String = b.downloadImportPrefix
+    val localCompilerTitle: String = b.localCompilerTitle
+    val pillRunning: String = b.pillRunning
+    val pillEnvReady: String = b.pillEnvReady
+    val pillNoRootOk: String = b.pillNoRootOk
+    val step1AutoSetupBtn: String = b.step1AutoSetupBtn
+    val step1AutoSetupDesc: String = b.step1AutoSetupDesc
+    val step1EnvReadyPrefix: String = b.step1EnvReadyPrefix
+    val step2StartCompileBtn: String = b.step2StartCompileBtn
+    val stopProcessBtn: String = b.stopProcessBtn
+    val chipProotNoRoot: String = b.chipProotNoRoot
+    val chipRootChroot: String = b.chipRootChroot
+    val chipCheckEnv: String = b.chipCheckEnv
+    val terminalPlaceholder: String = b.terminalPlaceholder
+    val executeDesc: String = b.executeDesc
+    val compiledDriverDetected: String = b.compiledDriverDetected
+    val viewExportScript: String = b.viewExportScript
+    val saveScriptBtn: String = b.saveScriptBtn
+    val copyScriptBtn: String = b.copyScriptBtn
+    val runtimeTuningTitle: String = b.runtimeTuningTitle
+    val allowExperimentalDesc: String = b.allowExperimentalDesc
+    val wsiAuto: String = b.wsiAuto
+    val wsiImmediate: String = b.wsiImmediate
+    val wsiMailbox: String = b.wsiMailbox
+    val wsiFifo: String = b.wsiFifo
+    val disableShaderCacheDesc: String = b.disableShaderCacheDesc
+    val applyTuningBtn: String = b.applyTuningBtn
+    val wrapperTitle: String = b.wrapperTitle
+    val wrapperSubtitle: String = b.wrapperSubtitle
+    val inspectStockBtn: String = b.inspectStockBtn
+    val inspectingVulkan: String = b.inspectingVulkan
+    val stockReadErrorPrefix: String = b.stockReadErrorPrefix
+    val suggestionsLabel: String = b.suggestionsLabel
+    val viewAllNativeExtsPrefix: String = b.viewAllNativeExtsPrefix
+    val wrapperBaseTitle: String = b.wrapperBaseTitle
+    val targetDriverWrapLabel: String = b.targetDriverWrapLabel
+    val stockDeviceDriver: String = b.stockDeviceDriver
+    val wrapperNameLabel: String = b.wrapperNameLabel
+    val wrapperExtsTitle: String = b.wrapperExtsTitle
+    val selectedExtsUnit: String = b.selectedExtsUnit
+    val suggestedChip: String = b.suggestedChip
+    val allMissingChip: String = b.allMissingChip
+    val searchExtPlaceholder: String = b.searchExtPlaceholder
+    val catMissing: String = b.catMissing
+    val catEmulators: String = b.catEmulators
+    val catRendering: String = b.catRendering
+    val catModernVulkan: String = b.catModernVulkan
+    val catPerformance: String = b.catPerformance
+    val catAll: String = b.catAll
+    val suggestedPill: String = b.suggestedPill
+    val addCustomExtTitle: String = b.addCustomExtTitle
+    val gpuFeaturesTitle: String = b.gpuFeaturesTitle
+    val bcnCompatTitle: String = b.bcnCompatTitle
+    val bcnCompatDesc: String = b.bcnCompatDesc
+    val overridesTitle: String = b.overridesTitle
+    val reportedApiLabel: String = b.reportedApiLabel
+    val driverOriginal: String = b.driverOriginal
+    val forceVulkanPrefix: String = b.forceVulkanPrefix
+    val forcePresentModeLabel: String = b.forcePresentModeLabel
+    val gpuSpoofLabel: String = b.gpuSpoofLabel
+    val gpuOriginal: String = b.gpuOriginal
+    val customName: String = b.customName
+    val gpuNameToReport: String = b.gpuNameToReport
+    val safeFilterTitle: String = b.safeFilterTitle
+    val safeShimsTitle: String = b.safeShimsTitle
+    val safeShimsDesc: String = b.safeShimsDesc
+    val aniso16xTitle: String = b.aniso16xTitle
+    val aniso16xDesc: String = b.aniso16xDesc
+    val buildWrapperBtn: String = b.buildWrapperBtn
+    val wrapperReadyTitle: String = b.wrapperReadyTitle
+    val testWrapperBtn: String = b.testWrapperBtn
+    val wrapperTestResultTitle: String = b.wrapperTestResultTitle
+    val wrapperActivePill: String = b.wrapperActivePill
+    val loadedPill: String = b.loadedPill
+    val confirmedInVulkan: String = b.confirmedInVulkan
+    val logsTitle: String = b.logsTitle
+    val logsSubtitle: String = b.logsSubtitle
+    val shareReportTitle: String = b.shareReportTitle
+    val actionHistoryTitle: String = b.actionHistoryTitle
+    val emptyLogsText: String = b.emptyLogsText
+    val linesUnit: String = b.linesUnit
+    val verificationPrefix: String = b.verificationPrefix
+    val mapsLabel: String = b.mapsLabel
+    val exportCompileLogBtn: String = b.exportCompileLogBtn
 
-    // Language Picker Dialog
-    val langDialogTitle: String,
-    val langDialogSubtitle: String,
-    val langAutoLabel: String,
-    val langAutoDetectedPrefix: String,
+    class Builder(base: AppStrings? = null) {
+        var navApps: String = base?.navApps ?: ""
+        var navDrivers: String = base?.navDrivers ?: ""
+        var navPanvk: String = base?.navPanvk ?: ""
+        var navWrapper: String = base?.navWrapper ?: ""
+        var navLogs: String = base?.navLogs ?: ""
+        var langDialogTitle: String = base?.langDialogTitle ?: ""
+        var langDialogSubtitle: String = base?.langDialogSubtitle ?: ""
+        var langAutoLabel: String = base?.langAutoLabel ?: ""
+        var langAutoDetectedPrefix: String = base?.langAutoDetectedPrefix ?: ""
+        var closeBtn: String = base?.closeBtn ?: ""
+        var saveBtn: String = base?.saveBtn ?: ""
+        var cancelBtn: String = base?.cancelBtn ?: ""
+        var updateBtn: String = base?.updateBtn ?: ""
+        var importBtn: String = base?.importBtn ?: ""
+        var exportBtn: String = base?.exportBtn ?: ""
+        var clearBtn: String = base?.clearBtn ?: ""
+        var syncBtn: String = base?.syncBtn ?: ""
+        var removeBtn: String = base?.removeBtn ?: ""
+        var editLabel: String = base?.editLabel ?: ""
+        var addBtn: String = base?.addBtn ?: ""
+        var activeUnit: String = base?.activeUnit ?: ""
+        var errorPill: String = base?.errorPill ?: ""
+        var presentOk: String = base?.presentOk ?: ""
+        var absentLabel: String = base?.absentLabel ?: ""
+        var nativeOk: String = base?.nativeOk ?: ""
+        var extensionsLabel: String = base?.extensionsLabel ?: ""
+        var appsHeaderSubtitle: String = base?.appsHeaderSubtitle ?: ""
+        var addAppBtn: String = base?.addAppBtn ?: ""
+        var externalApkBtn: String = base?.externalApkBtn ?: ""
+        var modeRootTitle: String = base?.modeRootTitle ?: ""
+        var modeNoRootTitle: String = base?.modeNoRootTitle ?: ""
+        var modeRootBadge: String = base?.modeRootBadge ?: ""
+        var modeNoRootBadge: String = base?.modeNoRootBadge ?: ""
+        var noRootModeSubtitle: String = base?.noRootModeSubtitle ?: ""
+        var statApps: String = base?.statApps ?: ""
+        var statInjected: String = base?.statInjected ?: ""
+        var statDrivers: String = base?.statDrivers ?: ""
+        var exportNoRootSwitch: String = base?.exportNoRootSwitch ?: ""
+        var rootGrantHint: String = base?.rootGrantHint ?: ""
+        var recheckBtn: String = base?.recheckBtn ?: ""
+        var processingApk: String = base?.processingApk ?: ""
+        var externalApkReady: String = base?.externalApkReady ?: ""
+        var origSigPill: String = base?.origSigPill ?: ""
+        var xapkObbWarnPrefix: String = base?.xapkObbWarnPrefix ?: ""
+        var uninstallBtn: String = base?.uninstallBtn ?: ""
+        var installRoot1Tap: String = base?.installRoot1Tap ?: ""
+        var installApk2: String = base?.installApk2 ?: ""
+        var installApkBtn: String = base?.installApkBtn ?: ""
+        var myAppsGames: String = base?.myAppsGames ?: ""
+        var configuredUnit: String = base?.configuredUnit ?: ""
+        var emptyAppsTitle: String = base?.emptyAppsTitle ?: ""
+        var emptyAppsBody: String = base?.emptyAppsBody ?: ""
+        var driverRemoved: String = base?.driverRemoved ?: ""
+        var vaultProtectedTitle: String = base?.vaultProtectedTitle ?: ""
+        var vaultAutoRestoreNote: String = base?.vaultAutoRestoreNote ?: ""
+        var relocateNowBtn: String = base?.relocateNowBtn ?: ""
+        var protectDataBtn: String = base?.protectDataBtn ?: ""
+        var relocateDataBtn: String = base?.relocateDataBtn ?: ""
+        var statusInjected: String = base?.statusInjected ?: ""
+        var statusPendingChanges: String = base?.statusPendingChanges ?: ""
+        var antiTamperPill: String = base?.antiTamperPill ?: ""
+        var sigSavedPill: String = base?.sigSavedPill ?: ""
+        var sigSpoofPill: String = base?.sigSpoofPill ?: ""
+        var pendingChangesWarn: String = base?.pendingChangesWarn ?: ""
+        var selectDriverFirst: String = base?.selectDriverFirst ?: ""
+        var generateUpdatedApk: String = base?.generateUpdatedApk ?: ""
+        var generatePatchedApk: String = base?.generatePatchedApk ?: ""
+        var noRootStep1Hint: String = base?.noRootStep1Hint ?: ""
+        var noRootPatchedHint: String = base?.noRootPatchedHint ?: ""
+        var noRootRemovedHint: String = base?.noRootRemovedHint ?: ""
+        var step1ProtectRemove: String = base?.step1ProtectRemove ?: ""
+        var step2Install: String = base?.step2Install ?: ""
+        var step2InstallRelocate: String = base?.step2InstallRelocate ?: ""
+        var openAppBtn: String = base?.openAppBtn ?: ""
+        var launchAppBtn: String = base?.launchAppBtn ?: ""
+        var verifyBtn: String = base?.verifyBtn ?: ""
+        var injectRoot1Tap: String = base?.injectRoot1Tap ?: ""
+        var updatePatchBtn: String = base?.updatePatchBtn ?: ""
+        var restoreBtn: String = base?.restoreBtn ?: ""
+        var confirmInjectTitlePrefix: String = base?.confirmInjectTitlePrefix ?: ""
+        var confirmBuildNoRootTitle: String = base?.confirmBuildNoRootTitle ?: ""
+        var antiTamperDetectedTitle: String = base?.antiTamperDetectedTitle ?: ""
+        var confirmSigLine: String = base?.confirmSigLine ?: ""
+        var confirmEnvLineSuffix: String = base?.confirmEnvLineSuffix ?: ""
+        var confirmRootSteps: String = base?.confirmRootSteps ?: ""
+        var confirmNoRootSteps: String = base?.confirmNoRootSteps ?: ""
+        var injectNowBtn: String = base?.injectNowBtn ?: ""
+        var buildApkBtn: String = base?.buildApkBtn ?: ""
+        var confirmRestoreTitle: String = base?.confirmRestoreTitle ?: ""
+        var confirmRestoreBody: String = base?.confirmRestoreBody ?: ""
+        var restoreOriginalBtn: String = base?.restoreOriginalBtn ?: ""
+        var preserveSigTitle: String = base?.preserveSigTitle ?: ""
+        var preserveSigDesc: String = base?.preserveSigDesc ?: ""
+        var savedOrigShaLabel: String = base?.savedOrigShaLabel ?: ""
+        var mesaEnvTitle: String = base?.mesaEnvTitle ?: ""
+        var envPlaceholder: String = base?.envPlaceholder ?: ""
+        var envFooterHint: String = base?.envFooterHint ?: ""
+        var pickAppTitle: String = base?.pickAppTitle ?: ""
+        var searchAppHint: String = base?.searchAppHint ?: ""
+        var appsFoundUnit: String = base?.appsFoundUnit ?: ""
+        var systemTag: String = base?.systemTag ?: ""
+        var systemDefault: String = base?.systemDefault ?: ""
+        var detectedApiTitle: String = base?.detectedApiTitle ?: ""
+        var angleRecOff: String = base?.angleRecOff ?: ""
+        var angleRecOn: String = base?.angleRecOn ?: ""
+        var angleRecHybrid: String = base?.angleRecHybrid ?: ""
+        var angleRecUi: String = base?.angleRecUi ?: ""
+        var inspectingLibs: String = base?.inspectingLibs ?: ""
+        var customDriverLabel: String = base?.customDriverLabel ?: ""
+        var forceAngleTitle: String = base?.forceAngleTitle ?: ""
+        var forceAngleRootSub: String = base?.forceAngleRootSub ?: ""
+        var forceAngleNoRootSub: String = base?.forceAngleNoRootSub ?: ""
+        var patchExternalTitle: String = base?.patchExternalTitle ?: ""
+        var bundleApksPrefix: String = base?.bundleApksPrefix ?: ""
+        var singleApkLabel: String = base?.singleApkLabel ?: ""
+        var obbDetectedTitle: String = base?.obbDetectedTitle ?: ""
+        var obbDetectedBodyPrefix: String = base?.obbDetectedBodyPrefix ?: ""
+        var noDriversImportedWarn: String = base?.noDriversImportedWarn ?: ""
+        var driverToEmbedLabel: String = base?.driverToEmbedLabel ?: ""
+        var addToAppsListLabel: String = base?.addToAppsListLabel ?: ""
+        var embedAndBuildBtn: String = base?.embedAndBuildBtn ?: ""
+        var driversTitle: String = base?.driversTitle ?: ""
+        var driversSubtitle: String = base?.driversSubtitle ?: ""
+        var probeCardTitle: String = base?.probeCardTitle ?: ""
+        var probeFailedPrefix: String = base?.probeFailedPrefix ?: ""
+        var driversLibraryTitle: String = base?.driversLibraryTitle ?: ""
+        var importedUnit: String = base?.importedUnit ?: ""
+        var testDriverBtn: String = base?.testDriverBtn ?: ""
+        var emptyDriversTitle: String = base?.emptyDriversTitle ?: ""
+        var emptyDriversBody: String = base?.emptyDriversBody ?: ""
+        var hardwareSocLabel: String = base?.hardwareSocLabel ?: ""
+        var vulkanStockLabel: String = base?.vulkanStockLabel ?: ""
+        var eglStockLabel: String = base?.eglStockLabel ?: ""
+        var panvkTitle: String = base?.panvkTitle ?: ""
+        var panvkSubtitle: String = base?.panvkSubtitle ?: ""
+        var nonMaliBadge: String = base?.nonMaliBadge ?: ""
+        var idealProfileLabel: String = base?.idealProfileLabel ?: ""
+        var pageApiLabel: String = base?.pageApiLabel ?: ""
+        var panvkModeCloud: String = base?.panvkModeCloud ?: ""
+        var panvkModeCommunity: String = base?.panvkModeCommunity ?: ""
+        var panvkModeLocal: String = base?.panvkModeLocal ?: ""
+        var panvkImportedTitle: String = base?.panvkImportedTitle ?: ""
+        var testPanvkNowBtn: String = base?.testPanvkNowBtn ?: ""
+        var buildRecipeTitle: String = base?.buildRecipeTitle ?: ""
+        var buildNameLabel: String = base?.buildNameLabel ?: ""
+        var panvkSourceTitle: String = base?.panvkSourceTitle ?: ""
+        var customGitUrlLabel: String = base?.customGitUrlLabel ?: ""
+        var maliArchProfileLabel: String = base?.maliArchProfileLabel ?: ""
+        var compilerOptLabel: String = base?.compilerOptLabel ?: ""
+        var optRelease: String = base?.optRelease ?: ""
+        var optDebugOpt: String = base?.optDebugOpt ?: ""
+        var optMinSize: String = base?.optMinSize ?: ""
+        var ndkTargetApiLabel: String = base?.ndkTargetApiLabel ?: ""
+        var cpuTuningLabel: String = base?.cpuTuningLabel ?: ""
+        var align16kTitle: String = base?.align16kTitle ?: ""
+        var align16kDesc: String = base?.align16kDesc ?: ""
+        var grallocTitle: String = base?.grallocTitle ?: ""
+        var grallocDesc: String = base?.grallocDesc ?: ""
+        var ltoTitle: String = base?.ltoTitle ?: ""
+        var ltoDesc: String = base?.ltoDesc ?: ""
+        var stripTitle: String = base?.stripTitle ?: ""
+        var stripDesc: String = base?.stripDesc ?: ""
+        var advancedSectionTitle: String = base?.advancedSectionTitle ?: ""
+        var branchTagLabel: String = base?.branchTagLabel ?: ""
+        var branchTagHint: String = base?.branchTagHint ?: ""
+        var extraMesonLabel: String = base?.extraMesonLabel ?: ""
+        var ghActionsTitle: String = base?.ghActionsTitle ?: ""
+        var tokenOkPill: String = base?.tokenOkPill ?: ""
+        var noTokenPill: String = base?.noTokenPill ?: ""
+        var ghActionsDesc: String = base?.ghActionsDesc ?: ""
+        var repoOwnerLabel: String = base?.repoOwnerLabel ?: ""
+        var branchLabel: String = base?.branchLabel ?: ""
+        var ghTokenLabel: String = base?.ghTokenLabel ?: ""
+        var publishReleaseTitle: String = base?.publishReleaseTitle ?: ""
+        var publishReleaseDesc: String = base?.publishReleaseDesc ?: ""
+        var saveTokenBtn: String = base?.saveTokenBtn ?: ""
+        var createTokenBtn: String = base?.createTokenBtn ?: ""
+        var compileCloudNowBtn: String = base?.compileCloudNowBtn ?: ""
+        var cloudMonitorTitle: String = base?.cloudMonitorTitle ?: ""
+        var noCloudRunsYet: String = base?.noCloudRunsYet ?: ""
+        var statusCompiling: String = base?.statusCompiling ?: ""
+        var statusDone: String = base?.statusDone ?: ""
+        var statusFailedPrefix: String = base?.statusFailedPrefix ?: ""
+        var utcStartPrefix: String = base?.utcStartPrefix ?: ""
+        var openGithubLogs: String = base?.openGithubLogs ?: ""
+        var yourCompiledBuilds: String = base?.yourCompiledBuilds ?: ""
+        var communityHubTitle: String = base?.communityHubTitle ?: ""
+        var communityHubDesc: String = base?.communityHubDesc ?: ""
+        var communityHubEmpty: String = base?.communityHubEmpty ?: ""
+        var yourBuildPill: String = base?.yourBuildPill ?: ""
+        var idealGpuPill: String = base?.idealGpuPill ?: ""
+        var downloadImportPrefix: String = base?.downloadImportPrefix ?: ""
+        var localCompilerTitle: String = base?.localCompilerTitle ?: ""
+        var pillRunning: String = base?.pillRunning ?: ""
+        var pillEnvReady: String = base?.pillEnvReady ?: ""
+        var pillNoRootOk: String = base?.pillNoRootOk ?: ""
+        var step1AutoSetupBtn: String = base?.step1AutoSetupBtn ?: ""
+        var step1AutoSetupDesc: String = base?.step1AutoSetupDesc ?: ""
+        var step1EnvReadyPrefix: String = base?.step1EnvReadyPrefix ?: ""
+        var step2StartCompileBtn: String = base?.step2StartCompileBtn ?: ""
+        var stopProcessBtn: String = base?.stopProcessBtn ?: ""
+        var chipProotNoRoot: String = base?.chipProotNoRoot ?: ""
+        var chipRootChroot: String = base?.chipRootChroot ?: ""
+        var chipCheckEnv: String = base?.chipCheckEnv ?: ""
+        var terminalPlaceholder: String = base?.terminalPlaceholder ?: ""
+        var executeDesc: String = base?.executeDesc ?: ""
+        var compiledDriverDetected: String = base?.compiledDriverDetected ?: ""
+        var viewExportScript: String = base?.viewExportScript ?: ""
+        var saveScriptBtn: String = base?.saveScriptBtn ?: ""
+        var copyScriptBtn: String = base?.copyScriptBtn ?: ""
+        var runtimeTuningTitle: String = base?.runtimeTuningTitle ?: ""
+        var allowExperimentalDesc: String = base?.allowExperimentalDesc ?: ""
+        var wsiAuto: String = base?.wsiAuto ?: ""
+        var wsiImmediate: String = base?.wsiImmediate ?: ""
+        var wsiMailbox: String = base?.wsiMailbox ?: ""
+        var wsiFifo: String = base?.wsiFifo ?: ""
+        var disableShaderCacheDesc: String = base?.disableShaderCacheDesc ?: ""
+        var applyTuningBtn: String = base?.applyTuningBtn ?: ""
+        var wrapperTitle: String = base?.wrapperTitle ?: ""
+        var wrapperSubtitle: String = base?.wrapperSubtitle ?: ""
+        var inspectStockBtn: String = base?.inspectStockBtn ?: ""
+        var inspectingVulkan: String = base?.inspectingVulkan ?: ""
+        var stockReadErrorPrefix: String = base?.stockReadErrorPrefix ?: ""
+        var suggestionsLabel: String = base?.suggestionsLabel ?: ""
+        var viewAllNativeExtsPrefix: String = base?.viewAllNativeExtsPrefix ?: ""
+        var wrapperBaseTitle: String = base?.wrapperBaseTitle ?: ""
+        var targetDriverWrapLabel: String = base?.targetDriverWrapLabel ?: ""
+        var stockDeviceDriver: String = base?.stockDeviceDriver ?: ""
+        var wrapperNameLabel: String = base?.wrapperNameLabel ?: ""
+        var wrapperExtsTitle: String = base?.wrapperExtsTitle ?: ""
+        var selectedExtsUnit: String = base?.selectedExtsUnit ?: ""
+        var suggestedChip: String = base?.suggestedChip ?: ""
+        var allMissingChip: String = base?.allMissingChip ?: ""
+        var searchExtPlaceholder: String = base?.searchExtPlaceholder ?: ""
+        var catMissing: String = base?.catMissing ?: ""
+        var catEmulators: String = base?.catEmulators ?: ""
+        var catRendering: String = base?.catRendering ?: ""
+        var catModernVulkan: String = base?.catModernVulkan ?: ""
+        var catPerformance: String = base?.catPerformance ?: ""
+        var catAll: String = base?.catAll ?: ""
+        var suggestedPill: String = base?.suggestedPill ?: ""
+        var addCustomExtTitle: String = base?.addCustomExtTitle ?: ""
+        var gpuFeaturesTitle: String = base?.gpuFeaturesTitle ?: ""
+        var bcnCompatTitle: String = base?.bcnCompatTitle ?: ""
+        var bcnCompatDesc: String = base?.bcnCompatDesc ?: ""
+        var overridesTitle: String = base?.overridesTitle ?: ""
+        var reportedApiLabel: String = base?.reportedApiLabel ?: ""
+        var driverOriginal: String = base?.driverOriginal ?: ""
+        var forceVulkanPrefix: String = base?.forceVulkanPrefix ?: ""
+        var forcePresentModeLabel: String = base?.forcePresentModeLabel ?: ""
+        var gpuSpoofLabel: String = base?.gpuSpoofLabel ?: ""
+        var gpuOriginal: String = base?.gpuOriginal ?: ""
+        var customName: String = base?.customName ?: ""
+        var gpuNameToReport: String = base?.gpuNameToReport ?: ""
+        var safeFilterTitle: String = base?.safeFilterTitle ?: ""
+        var safeShimsTitle: String = base?.safeShimsTitle ?: ""
+        var safeShimsDesc: String = base?.safeShimsDesc ?: ""
+        var aniso16xTitle: String = base?.aniso16xTitle ?: ""
+        var aniso16xDesc: String = base?.aniso16xDesc ?: ""
+        var buildWrapperBtn: String = base?.buildWrapperBtn ?: ""
+        var wrapperReadyTitle: String = base?.wrapperReadyTitle ?: ""
+        var testWrapperBtn: String = base?.testWrapperBtn ?: ""
+        var wrapperTestResultTitle: String = base?.wrapperTestResultTitle ?: ""
+        var wrapperActivePill: String = base?.wrapperActivePill ?: ""
+        var loadedPill: String = base?.loadedPill ?: ""
+        var confirmedInVulkan: String = base?.confirmedInVulkan ?: ""
+        var logsTitle: String = base?.logsTitle ?: ""
+        var logsSubtitle: String = base?.logsSubtitle ?: ""
+        var shareReportTitle: String = base?.shareReportTitle ?: ""
+        var actionHistoryTitle: String = base?.actionHistoryTitle ?: ""
+        var emptyLogsText: String = base?.emptyLogsText ?: ""
+        var linesUnit: String = base?.linesUnit ?: ""
+        var verificationPrefix: String = base?.verificationPrefix ?: ""
+        var mapsLabel: String = base?.mapsLabel ?: ""
+        var exportCompileLogBtn: String = base?.exportCompileLogBtn ?: ""
 
-    // Common
-    val closeBtn: String,
-    val saveBtn: String,
-    val cancelBtn: String,
-    val updateBtn: String,
-    val importBtn: String,
-    val exportBtn: String,
-    val clearBtn: String,
-    val syncBtn: String,
-    val removeBtn: String,
-    val editLabel: String,
-    val addBtn: String,
-    val activeUnit: String,
-    val errorPill: String,
-    val presentOk: String,
-    val absentLabel: String,
-    val nativeOk: String,
-    val extensionsLabel: String,
+        fun build(): AppStrings = AppStrings(this)
+    }
+}
 
-    // Apps Screen
-    val appsHeaderSubtitle: String,
-    val addAppBtn: String,
-    val externalApkBtn: String,
-    val modeRootTitle: String,
-    val modeNoRootTitle: String,
-    val modeRootBadge: String,
-    val modeNoRootBadge: String,
-    val noRootModeSubtitle: String,
-    val statApps: String,
-    val statInjected: String,
-    val statDrivers: String,
-    val exportNoRootSwitch: String,
-    val rootGrantHint: String,
-    val recheckBtn: String,
-    val processingApk: String,
-    val externalApkReady: String,
-    val origSigPill: String,
-    val xapkObbWarnPrefix: String,
-    val uninstallBtn: String,
-    val installRoot1Tap: String,
-    val installApk2: String,
-    val installApkBtn: String,
-    val myAppsGames: String,
-    val configuredUnit: String,
-    val emptyAppsTitle: String,
-    val emptyAppsBody: String,
-    val driverRemoved: String,
-    val vaultProtectedTitle: String,
-    val vaultAutoRestoreNote: String,
-    val relocateNowBtn: String,
-    val protectDataBtn: String,
-    val relocateDataBtn: String,
-    val statusInjected: String,
-    val statusPendingChanges: String,
-    val antiTamperPill: String,
-    val sigSavedPill: String,
-    val sigSpoofPill: String,
-    val pendingChangesWarn: String,
-    val selectDriverFirst: String,
-    val generateUpdatedApk: String,
-    val generatePatchedApk: String,
-    val noRootStep1Hint: String,
-    val noRootPatchedHint: String,
-    val noRootRemovedHint: String,
-    val step1ProtectRemove: String,
-    val step2Install: String,
-    val step2InstallRelocate: String,
-    val openAppBtn: String,
-    val launchAppBtn: String,
-    val verifyBtn: String,
-    val injectRoot1Tap: String,
-    val updatePatchBtn: String,
-    val restoreBtn: String,
-
-    // Apps Screen Dialogs
-    val confirmInjectTitlePrefix: String,
-    val confirmBuildNoRootTitle: String,
-    val antiTamperDetectedTitle: String,
-    val confirmSigLine: String,
-    val confirmEnvLineSuffix: String,
-    val confirmRootSteps: String,
-    val confirmNoRootSteps: String,
-    val injectNowBtn: String,
-    val buildApkBtn: String,
-    val confirmRestoreTitle: String,
-    val confirmRestoreBody: String,
-    val restoreOriginalBtn: String,
-    val preserveSigTitle: String,
-    val preserveSigDesc: String,
-    val savedOrigShaLabel: String,
-    val mesaEnvTitle: String,
-    val envPlaceholder: String,
-    val envFooterHint: String,
-    val pickAppTitle: String,
-    val searchAppHint: String,
-    val appsFoundUnit: String,
-    val systemTag: String,
-    val systemDefault: String,
-    val detectedApiTitle: String,
-    val angleRecOff: String,
-    val angleRecOn: String,
-    val angleRecHybrid: String,
-    val angleRecUi: String,
-    val inspectingLibs: String,
-    val customDriverLabel: String,
-    val forceAngleTitle: String,
-    val forceAngleRootSub: String,
-    val forceAngleNoRootSub: String,
-    val patchExternalTitle: String,
-    val bundleApksPrefix: String,
-    val singleApkLabel: String,
-    val obbDetectedTitle: String,
-    val obbDetectedBodyPrefix: String,
-    val noDriversImportedWarn: String,
-    val driverToEmbedLabel: String,
-    val addToAppsListLabel: String,
-    val embedAndBuildBtn: String,
-
-    // Drivers Screen
-    val driversTitle: String,
-    val driversSubtitle: String,
-    val probeCardTitle: String,
-    val probeFailedPrefix: String,
-    val driversLibraryTitle: String,
-    val importedUnit: String,
-    val testDriverBtn: String,
-    val emptyDriversTitle: String,
-    val emptyDriversBody: String,
-    val hardwareSocLabel: String,
-    val vulkanStockLabel: String,
-    val eglStockLabel: String,
-
-    // PanVK Forge Screen
-    val panvkTitle: String,
-    val panvkSubtitle: String,
-    val nonMaliBadge: String,
-    val idealProfileLabel: String,
-    val pageApiLabel: String,
-    val panvkModeCloud: String,
-    val panvkModeCommunity: String,
-    val panvkModeLocal: String,
-    val panvkImportedTitle: String,
-    val testPanvkNowBtn: String,
-    val buildRecipeTitle: String,
-    val buildNameLabel: String,
-    val panvkSourceTitle: String,
-    val customGitUrlLabel: String,
-    val maliArchProfileLabel: String,
-    val compilerOptLabel: String,
-    val optRelease: String,
-    val optDebugOpt: String,
-    val optMinSize: String,
-    val ndkTargetApiLabel: String,
-    val cpuTuningLabel: String,
-    val align16kTitle: String,
-    val align16kDesc: String,
-    val grallocTitle: String,
-    val grallocDesc: String,
-    val ltoTitle: String,
-    val ltoDesc: String,
-    val stripTitle: String,
-    val stripDesc: String,
-    val advancedSectionTitle: String,
-    val branchTagLabel: String,
-    val branchTagHint: String,
-    val extraMesonLabel: String,
-    val ghActionsTitle: String,
-    val tokenOkPill: String,
-    val noTokenPill: String,
-    val ghActionsDesc: String,
-    val repoOwnerLabel: String,
-    val branchLabel: String,
-    val ghTokenLabel: String,
-    val publishReleaseTitle: String,
-    val publishReleaseDesc: String,
-    val saveTokenBtn: String,
-    val createTokenBtn: String,
-    val compileCloudNowBtn: String,
-    val cloudMonitorTitle: String,
-    val noCloudRunsYet: String,
-    val statusCompiling: String,
-    val statusDone: String,
-    val statusFailedPrefix: String,
-    val utcStartPrefix: String,
-    val openGithubLogs: String,
-    val yourCompiledBuilds: String,
-    val communityHubTitle: String,
-    val communityHubDesc: String,
-    val communityHubEmpty: String,
-    val yourBuildPill: String,
-    val idealGpuPill: String,
-    val downloadImportPrefix: String,
-    val localCompilerTitle: String,
-    val pillRunning: String,
-    val pillEnvReady: String,
-    val pillNoRootOk: String,
-    val step1AutoSetupBtn: String,
-    val step1AutoSetupDesc: String,
-    val step1EnvReadyPrefix: String,
-    val step2StartCompileBtn: String,
-    val stopProcessBtn: String,
-    val chipProotNoRoot: String,
-    val chipRootChroot: String,
-    val chipCheckEnv: String,
-    val terminalPlaceholder: String,
-    val executeDesc: String,
-    val compiledDriverDetected: String,
-    val viewExportScript: String,
-    val saveScriptBtn: String,
-    val copyScriptBtn: String,
-    val runtimeTuningTitle: String,
-    val allowExperimentalDesc: String,
-    val wsiAuto: String,
-    val wsiImmediate: String,
-    val wsiMailbox: String,
-    val wsiFifo: String,
-    val disableShaderCacheDesc: String,
-    val applyTuningBtn: String,
-
-    // Wrapper Lab Screen
-    val wrapperTitle: String,
-    val wrapperSubtitle: String,
-    val inspectStockBtn: String,
-    val inspectingVulkan: String,
-    val stockReadErrorPrefix: String,
-    val suggestionsLabel: String,
-    val viewAllNativeExtsPrefix: String,
-    val wrapperBaseTitle: String,
-    val targetDriverWrapLabel: String,
-    val stockDeviceDriver: String,
-    val wrapperNameLabel: String,
-    val wrapperExtsTitle: String,
-    val selectedExtsUnit: String,
-    val suggestedChip: String,
-    val allMissingChip: String,
-    val searchExtPlaceholder: String,
-    val catMissing: String,
-    val catEmulators: String,
-    val catRendering: String,
-    val catModernVulkan: String,
-    val catPerformance: String,
-    val catAll: String,
-    val suggestedPill: String,
-    val addCustomExtTitle: String,
-    val gpuFeaturesTitle: String,
-    val bcnCompatTitle: String,
-    val bcnCompatDesc: String,
-    val overridesTitle: String,
-    val reportedApiLabel: String,
-    val driverOriginal: String,
-    val forceVulkanPrefix: String,
-    val forcePresentModeLabel: String,
-    val gpuSpoofLabel: String,
-    val gpuOriginal: String,
-    val customName: String,
-    val gpuNameToReport: String,
-    val safeFilterTitle: String,
-    val safeShimsTitle: String,
-    val safeShimsDesc: String,
-    val aniso16xTitle: String,
-    val aniso16xDesc: String,
-    val buildWrapperBtn: String,
-    val wrapperReadyTitle: String,
-    val testWrapperBtn: String,
-    val wrapperTestResultTitle: String,
-    val wrapperActivePill: String,
-    val loadedPill: String,
-    val confirmedInVulkan: String,
-
-    // Logs Screen & Verification Card
-    val logsTitle: String,
-    val logsSubtitle: String,
-    val shareReportTitle: String,
-    val actionHistoryTitle: String,
-    val emptyLogsText: String,
-    val linesUnit: String,
-    val verificationPrefix: String,
-    val mapsLabel: String
-)
+internal fun appStrings(base: AppStrings? = null, block: AppStrings.Builder.() -> Unit): AppStrings =
+    AppStrings.Builder(base).apply(block).build()
 
 val LocalAppStrings = staticCompositionLocalOf { AppStringsCatalog.EN }
 
@@ -383,557 +652,559 @@ object AppStringsCatalog {
         }
     }
 
-    val PT = AppStrings(
-        navApps = "Apps",
-        navDrivers = "Drivers",
-        navPanvk = "PanVK",
-        navWrapper = "Wrapper",
-        navLogs = "Logs",
-        langDialogTitle = "Idioma do Aplicativo",
-        langDialogSubtitle = "Detecção automática pelo idioma do sistema ou escolha manual instantânea.",
-        langAutoLabel = "Automático (Sistema)",
-        langAutoDetectedPrefix = "Detectado",
-        closeBtn = "Fechar",
-        saveBtn = "Salvar",
-        cancelBtn = "Cancelar",
-        updateBtn = "Atualizar",
-        importBtn = "Importar",
-        exportBtn = "Exportar",
-        clearBtn = "Limpar",
-        syncBtn = "Sync",
-        removeBtn = "Remover",
-        editLabel = "Editar",
-        addBtn = "Adicionar",
-        activeUnit = "ativo(s)",
-        errorPill = "ERRO",
-        presentOk = "Presente ✓",
-        absentLabel = "Ausente",
-        nativeOk = "Nativo ✓",
-        extensionsLabel = "Extensões",
-        appsHeaderSubtitle = "PanVK Forge · Wrapper Lab · Sem Zygisk",
-        addAppBtn = "Adicionar App",
-        externalApkBtn = "APK / XAPK",
-        modeRootTitle = "Modo Root · 1-Toque",
-        modeNoRootTitle = "Modo Sem Root · Universal",
-        modeRootBadge = "ROOT",
-        modeNoRootBadge = "SEM ROOT",
-        noRootModeSubtitle = "Embute o driver .zip + assinatura original direto no APK",
-        statApps = "Apps",
-        statInjected = "Injetados",
-        statDrivers = "Drivers",
-        exportNoRootSwitch = "Exportar APK Sem Root (driver embutido)",
-        rootGrantHint = "Usa KernelSU/Magisk? Conceda Root ao app e toque em Revalidar.",
-        recheckBtn = "Revalidar",
-        processingApk = "Processando APK...",
-        externalApkReady = "APK Externo Pronto",
-        origSigPill = "SIG Original ✓",
-        xapkObbWarnPrefix = "⚠ Este .xapk contém OBB. Copie os arquivos OBB para Android/obb/",
-        uninstallBtn = "Desinstalar",
-        installRoot1Tap = "Instalar (Root · 1 Toque)",
-        installApk2 = "2. Instalar APK",
-        installApkBtn = "Instalar APK",
-        myAppsGames = "Meus Apps & Jogos",
-        configuredUnit = "configurado(s)",
-        emptyAppsTitle = "Nenhum app configurado",
-        emptyAppsBody = "Importe um driver Vulkan .zip na aba Drivers e toque em 'Adicionar App' acima para começar.",
-        driverRemoved = "Driver Removido",
-        vaultProtectedTitle = "🛡 Dados Protegidos no Cofre KLEE",
-        vaultAutoRestoreNote = "realoca automático ao instalar",
-        relocateNowBtn = "Realocar",
-        protectDataBtn = "Proteger Dados",
-        relocateDataBtn = "Realocar Dados",
-        statusInjected = "Injetado",
-        statusPendingChanges = "⚠ Mudanças pendentes",
-        antiTamperPill = "⚠ Anti-Tamper",
-        sigSavedPill = "SIG Salva ✓",
-        sigSpoofPill = "SIG Spoof",
-        pendingChangesWarn = "⚠ Você alterou o driver, variáveis ou assinatura. Gere e instale o APK abaixo para aplicar.",
-        selectDriverFirst = "Selecione um driver .zip (lápis)",
-        generateUpdatedApk = "Gerar APK Atualizado (Aplicar Mudanças)",
-        generatePatchedApk = "Gerar APK com Driver Embutido",
-        noRootStep1Hint = "🛡 Passo 1 move os dados do jogo (Data/OBB/Media) p/ o Cofre KLEE antes de desinstalar e o Passo 2 realoca tudo de volta!",
-        noRootPatchedHint = "✓ Assinatura KLEE já presente — toque direto em '2. Instalar'.",
-        noRootRemovedHint = "✓ Original removido! Toque em '2. Instalar' para instalar e realocar seus dados.",
-        step1ProtectRemove = "1. Proteger & Remover",
-        step2Install = "2. Instalar",
-        step2InstallRelocate = "2. Instalar & Realocar Dados",
-        openAppBtn = "Abrir App",
-        launchAppBtn = "Lançar",
-        verifyBtn = "Verificar",
-        injectRoot1Tap = "Injetar Driver (Root · 1 Toque)",
-        updatePatchBtn = "Atualizar Patch",
-        restoreBtn = "Restaurar",
-        confirmInjectTitlePrefix = "Injetar Driver em",
-        confirmBuildNoRootTitle = "Gerar APK com Driver Embutido?",
-        antiTamperDetectedTitle = "⚠ Proteção Anti-Tamper Detectada",
-        confirmSigLine = "Salva o certificado X.509 original e ativa emulação de assinatura em runtime.",
-        confirmEnvLineSuffix = "variável(is) Mesa/PanVK/Turnip serão aplicadas nativamente no boot.",
-        confirmRootSteps = "Modo Root:\n1. Protege dados do jogo + backup dos APKs originais.\n2. Injeta libadrenotools + hooks Vulkan (sem Zygisk).\n3. Reassina, instala e devolve os dados automaticamente.",
-        confirmNoRootSteps = "Modo Sem Root:\n1. Lê o APK instalado (inclusive splits).\n2. Embute o driver Vulkan + libadrenotools no APK.\n3. Reassina e salva em Download/KLEE-Driver-Injector/.",
-        injectNowBtn = "Injetar Agora",
-        buildApkBtn = "Gerar APK",
-        confirmRestoreTitle = "Restaurar APK Original?",
-        confirmRestoreBody = "Remove a versão modificada, protege os dados e reinstala o(s) APK(s) originais intactos do backup.",
-        restoreOriginalBtn = "Restaurar Original",
-        preserveSigTitle = "Salvar & Emular Assinatura Original",
-        preserveSigDesc = "Guarda o certificado X.509 original e o retorna em runtime (PMS hook) para evitar erro em checagens Java.",
-        savedOrigShaLabel = "SHA-256 Original Salvo:",
-        mesaEnvTitle = "Variáveis Mesa / PanVK / Turnip",
-        envPlaceholder = "CHAVE=VALOR (uma por linha)",
-        envFooterHint = "Aplicadas via setenv() nativo antes de o driver Vulkan carregar.",
-        pickAppTitle = "Escolher App / Jogo",
-        searchAppHint = "Buscar app ou jogo...",
-        appsFoundUnit = "apps encontrados",
-        systemTag = "Sistema",
-        systemDefault = "Padrão do Sistema",
-        detectedApiTitle = "API Gráfica Detectada",
-        angleRecOff = "Recomendado: deixe ANGLE DESLIGADO (app já usa Vulkan diretamente).",
-        angleRecOn = "Recomendado: ATIVE ANGLE para rodar este app OpenGL ES sobre o driver Vulkan.",
-        angleRecHybrid = "Suporta ambas APIs: tente ANGLE desligado primeiro; ative se iniciar em OpenGL ES.",
-        angleRecUi = "App sem engine nativa dedicada (UI Android padrão).",
-        inspectingLibs = "Inspecionando bibliotecas nativas (.so), classes.dex e manifest...",
-        customDriverLabel = "Driver Vulkan Customizado (.zip)",
-        forceAngleTitle = "Forçar Vulkan (ANGLE)",
-        forceAngleRootSub = "Traduz OpenGL ES para Vulkan automaticamente via Root.",
-        forceAngleNoRootSub = "Marca para ANGLE (no Modo Sem Root, use o botão 'ANGLE' no card).",
-        patchExternalTitle = "Patch de Arquivo Externo",
-        bundleApksPrefix = "Pacote",
-        singleApkLabel = "APK Único",
-        obbDetectedTitle = "⚠ OBB Detectado no .xapk",
-        obbDetectedBodyPrefix = "Todos os splits APK serão reassinados, mas arquivos OBB devem ser copiados para Android/obb/",
-        noDriversImportedWarn = "Nenhum driver Vulkan .zip importado ainda. Vá à aba Drivers e importe um driver primeiro.",
-        driverToEmbedLabel = "Driver Vulkan para Embutir (.zip)",
-        addToAppsListLabel = "Adicionar também à lista de Apps",
-        embedAndBuildBtn = "Embutir & Gerar APK",
-        driversTitle = "Drivers Vulkan",
-        driversSubtitle = "PanVK, Turnip & pacotes AdrenoTools (.zip)",
-        probeCardTitle = "Teste Nativo AdrenoTools",
-        probeFailedPrefix = "Falhou",
-        driversLibraryTitle = "Biblioteca de Drivers",
-        importedUnit = "importado(s)",
-        testDriverBtn = "Testar Driver",
-        emptyDriversTitle = "Nenhum driver importado",
-        emptyDriversBody = "Toque em 'Importar' no topo para carregar um pacote PanVK ou Turnip (.zip) ou compile na aba PanVK.",
-        hardwareSocLabel = "SoC / Hardware",
-        vulkanStockLabel = "Vulkan Nativo",
-        eglStockLabel = "EGL Nativo",
-        panvkTitle = "PanVK Forge",
-        panvkSubtitle = "Estúdio para compilar & turbinar Mesa PanVK",
-        nonMaliBadge = "NÃO-MALI",
-        idealProfileLabel = "Perfil Ideal",
-        pageApiLabel = "Página / API",
-        panvkModeCloud = "Nuvem",
-        panvkModeCommunity = "Builds Prontas",
-        panvkModeLocal = "Terminal Local",
-        panvkImportedTitle = "PanVK Importado na Lista de Drivers!",
-        testPanvkNowBtn = "Testar PanVK Agora (Probe Nativo)",
-        buildRecipeTitle = "Receita de Compilação Mesa PanVK",
-        buildNameLabel = "Nome da Build (.adpkg.zip)",
-        panvkSourceTitle = "Fonte do Código-Fonte PanVK",
-        customGitUrlLabel = "URL Git Customizada (vazio = Mesa oficial)",
-        maliArchProfileLabel = "Perfil de Arquitetura Mali",
-        compilerOptLabel = "Otimização do Compilador (Meson)",
-        optRelease = "Release (-O3 · Máximo FPS)",
-        optDebugOpt = "DebugOptimized (-O2 · Estável + Símbolos)",
-        optMinSize = "MinSize (-Os · Menor Binário)",
-        ndkTargetApiLabel = "Android NDK Target API",
-        cpuTuningLabel = "Otimização de CPU (march)",
-        align16kTitle = "Alinhamento ELF 16 KB (Android 15/16)",
-        align16kDesc = "Passa -Wl,-z,max-page-size=16384 no linker para dispositivos com páginas de 16 KB.",
-        grallocTitle = "Backend Gralloc Android (AHB / libui)",
-        grallocDesc = "Gera stubs gralloc para compatibilidade total de Swapchain e SurfaceFlinger.",
-        ltoTitle = "ThinLTO (-Db_lto=true)",
-        ltoDesc = "Otimização em tempo de link (melhora performance de shaders; build ~3 min maior).",
-        stripTitle = "Remover Símbolos (llvm-strip)",
-        stripDesc = "Compacta libvulkan_panfrost.so de ~120 MB para ~18–26 MB (~6 MB no .zip).",
-        advancedSectionTitle = "Avançado: Branch, Patch .diff e Flags Meson",
-        branchTagLabel = "Branch / Tag / Commit (opcional)",
-        branchTagHint = "Ex: main, v1.7.0 ou hash do commit",
-        extraMesonLabel = "Flags Meson Extras",
-        ghActionsTitle = "Conexão GitHub Actions (Compilação Real)",
-        tokenOkPill = "TOKEN OK",
-        noTokenPill = "SEM TOKEN",
-        ghActionsDesc = "Dispara o workflow panvk-forge.yml no servidor Linux gratuito do GitHub e gera o .adpkg.zip pronto.",
-        repoOwnerLabel = "Repositório (dono/repo)",
-        branchLabel = "Branch",
-        ghTokenLabel = "GitHub Personal Access Token (Actions: Write)",
-        publishReleaseTitle = "Publicar Release Automática (1-Toque)",
-        publishReleaseDesc = "Anexa o .adpkg.zip como release para baixar direto no app.",
-        saveTokenBtn = "Salvar Token",
-        createTokenBtn = "Criar Token",
-        compileCloudNowBtn = "Compilar PanVK na Nuvem Agora",
-        cloudMonitorTitle = "Monitor de Compilações na Nuvem",
-        noCloudRunsYet = "Nenhuma compilação registrada ainda. Configure sua receita acima e inicie na nuvem!",
-        statusCompiling = "COMPILANDO...",
-        statusDone = "CONCLUÍDO ✓",
-        statusFailedPrefix = "FALHOU",
-        utcStartPrefix = "Início UTC",
-        openGithubLogs = "Abrir logs no GitHub",
-        yourCompiledBuilds = "Suas Builds PanVK Compiladas (1-Toque)",
-        communityHubTitle = "Hub Comunitário PanVK (Ao Vivo)",
-        communityHubDesc = "Builds reais compiladas de projetos open-source (sem token) — 1 toque baixa e importa para Drivers!",
-        communityHubEmpty = "Toque em 'Sync' acima para consultar as últimas versões PanVK no GitHub.",
-        yourBuildPill = "SUA BUILD ✓",
-        idealGpuPill = "IDEAL P/ SUA GPU",
-        downloadImportPrefix = "Baixar & Importar",
-        localCompilerTitle = "Compilador Local Automático",
-        pillRunning = "RODANDO",
-        pillEnvReady = "AMBIENTE PRONTO",
-        pillNoRootOk = "SEM ROOT OK",
-        step1AutoSetupBtn = "1. Baixar e Preparar Ambiente Automático",
-        step1AutoSetupDesc = "Funciona SEM ROOT (PRoot integrado)! Baixa e instala Ubuntu 24.04 ARM64 (~30 MB), Clang/LLVM 18, Meson atualizado, Ninja, Glslang e NDK r30 ARM64 (~160 MB).",
-        step1EnvReadyPrefix = "1. Ambiente Ubuntu ARM64 + NDK r30 Pronto",
-        step2StartCompileBtn = "2. Começar a Compilar PanVK",
-        stopProcessBtn = "Parar Processo (Ctrl+C)",
-        chipProotNoRoot = "PRoot (Sem Root)",
-        chipRootChroot = "Root Chroot (Rápido)",
-        chipCheckEnv = "Checar Ambiente",
-        terminalPlaceholder = "$ digite um comando shell (ex: ls, git, meson)...",
-        executeDesc = "Executar",
-        compiledDriverDetected = "Driver PanVK Compilado Detectado!",
-        viewExportScript = "Ver / Exportar Script build_panvk.sh",
-        saveScriptBtn = "Salvar .sh",
-        copyScriptBtn = "Copiar .sh",
-        runtimeTuningTitle = "Tuning Runtime do PanVK (Variáveis Mesa)",
-        allowExperimentalDesc = "Obrigatório em várias builds PanVK para liberar GPUs Mali CSF/Valhall experimentais.",
-        wsiAuto = "Automático (App)",
-        wsiImmediate = "IMMEDIATE (Sem V-Sync / Menor Lag)",
-        wsiMailbox = "MAILBOX (Triple Buffer Suave)",
-        wsiFifo = "FIFO (V-Sync Travado)",
-        disableShaderCacheDesc = "Útil para diagnosticar corrupção de shader cache após trocar de build PanVK.",
-        applyTuningBtn = "Aplicar Tuning em Todos os Apps com PanVK",
-        wrapperTitle = "Wrapper Lab",
-        wrapperSubtitle = "Inspecione o driver nativo e monte seu wrapper Vulkan",
-        inspectStockBtn = "Analisar",
-        inspectingVulkan = "Inspecionando driver Vulkan nativo...",
-        stockReadErrorPrefix = "Não foi possível ler o Vulkan nativo",
-        suggestionsLabel = "Sugestões",
-        viewAllNativeExtsPrefix = "Ver todas as extensões do driver nativo",
-        wrapperBaseTitle = "Base do Wrapper / Patch",
-        targetDriverWrapLabel = "Driver Alvo para Envolver (Wrap)",
-        stockDeviceDriver = "Driver Nativo do Aparelho (Stock HAL)",
-        wrapperNameLabel = "Nome do Wrapper (.zip)",
-        wrapperExtsTitle = "Extensões Vulkan do Wrapper",
-        selectedExtsUnit = "selecionada(s)",
-        suggestedChip = "Sugeridas",
-        allMissingChip = "Todas Faltantes",
-        searchExtPlaceholder = "Buscar extensão (ex: dynamic_state, maintenance5)...",
-        catMissing = "Faltantes",
-        catEmulators = "Emuladores / DXVK",
-        catRendering = "Renderização",
-        catModernVulkan = "Vulkan Moderno",
-        catPerformance = "Performance / WSI",
-        catAll = "Todas",
-        suggestedPill = "Sugerida",
-        addCustomExtTitle = "Adicionar Extensão Personalizada",
-        gpuFeaturesTitle = "Recursos da GPU (Features)",
-        bcnCompatTitle = "Compatibilidade BCn (DXT1–BC7)",
-        bcnCompatDesc = "Expõe textureCompressionBC e formatos BC1–BC7 para jogos PC/Switch.",
-        overridesTitle = "Overrides & Workarounds",
-        reportedApiLabel = "Versão Vulkan API Reportada",
-        driverOriginal = "Original do Driver",
-        forceVulkanPrefix = "Forçar Vulkan",
-        forcePresentModeLabel = "Forçar Present Mode (Swapchain WSI)",
-        gpuSpoofLabel = "GPU Spoof (para jogos com whitelist de GPU)",
-        gpuOriginal = "Original da GPU",
-        customName = "Nome Personalizado",
-        gpuNameToReport = "Nome da GPU para reportar",
-        safeFilterTitle = "Filtro Seguro vkCreateDevice",
-        safeShimsTitle = "Stubs Seguros de Entry-Points",
-        safeShimsDesc = "Fornece funções seguras para extensões emuladas (evita crash SIGSEGV).",
-        aniso16xTitle = "Anisotropia 16x",
-        aniso16xDesc = "Garante maxSamplerAnisotropy >= 16x nos limites da GPU.",
-        buildWrapperBtn = "Gerar Wrapper (.zip)",
-        wrapperReadyTitle = "Wrapper Pronto & Importado!",
-        testWrapperBtn = "Testar Wrapper Agora (Probe Nativo)",
-        wrapperTestResultTitle = "Resultado do Teste do Wrapper",
-        wrapperActivePill = "WRAPPER ATIVO ✓",
-        loadedPill = "CARREGADO",
-        confirmedInVulkan = "Confirmadas no Vulkan",
-        logsTitle = "Diagnóstico & Logs",
-        logsSubtitle = "Boot trace, mapas Vulkan e logcat em tempo real",
-        shareReportTitle = "Compartilhar Relatório KLEE",
-        actionHistoryTitle = "Histórico da Sessão",
-        emptyLogsText = "Nenhuma ação registrada nesta sessão.",
-        linesUnit = "linhas",
-        verificationPrefix = "Verificação",
+    val PT: AppStrings by lazy { appStrings {
+        navApps = "Apps"
+        navDrivers = "Drivers"
+        navPanvk = "PanVK"
+        navWrapper = "Wrapper"
+        navLogs = "Logs"
+        langDialogTitle = "Idioma do Aplicativo"
+        langDialogSubtitle = "Detecção automática pelo idioma do sistema ou escolha manual instantânea."
+        langAutoLabel = "Automático (Sistema)"
+        langAutoDetectedPrefix = "Detectado"
+        closeBtn = "Fechar"
+        saveBtn = "Salvar"
+        cancelBtn = "Cancelar"
+        updateBtn = "Atualizar"
+        importBtn = "Importar"
+        exportBtn = "Exportar"
+        clearBtn = "Limpar"
+        syncBtn = "Sync"
+        removeBtn = "Remover"
+        editLabel = "Editar"
+        addBtn = "Adicionar"
+        activeUnit = "ativo(s)"
+        errorPill = "ERRO"
+        presentOk = "Presente ✓"
+        absentLabel = "Ausente"
+        nativeOk = "Nativo ✓"
+        extensionsLabel = "Extensões"
+        appsHeaderSubtitle = "PanVK Forge · Wrapper Lab · Sem Zygisk"
+        addAppBtn = "Adicionar App"
+        externalApkBtn = "APK / XAPK"
+        modeRootTitle = "Modo Root · 1-Toque"
+        modeNoRootTitle = "Modo Sem Root · Universal"
+        modeRootBadge = "ROOT"
+        modeNoRootBadge = "SEM ROOT"
+        noRootModeSubtitle = "Embute o driver .zip + assinatura original direto no APK"
+        statApps = "Apps"
+        statInjected = "Injetados"
+        statDrivers = "Drivers"
+        exportNoRootSwitch = "Exportar APK Sem Root (driver embutido)"
+        rootGrantHint = "Usa KernelSU/Magisk? Conceda Root ao app e toque em Revalidar."
+        recheckBtn = "Revalidar"
+        processingApk = "Processando APK..."
+        externalApkReady = "APK Externo Pronto"
+        origSigPill = "SIG Original ✓"
+        xapkObbWarnPrefix = "⚠ Este .xapk contém OBB. Copie os arquivos OBB para Android/obb/"
+        uninstallBtn = "Desinstalar"
+        installRoot1Tap = "Instalar (Root · 1 Toque)"
+        installApk2 = "2. Instalar APK"
+        installApkBtn = "Instalar APK"
+        myAppsGames = "Meus Apps & Jogos"
+        configuredUnit = "configurado(s)"
+        emptyAppsTitle = "Nenhum app configurado"
+        emptyAppsBody = "Importe um driver Vulkan .zip na aba Drivers e toque em 'Adicionar App' acima para começar."
+        driverRemoved = "Driver Removido"
+        vaultProtectedTitle = "🛡 Dados Protegidos no Cofre KLEE"
+        vaultAutoRestoreNote = "realoca automático ao instalar"
+        relocateNowBtn = "Realocar"
+        protectDataBtn = "Proteger Dados"
+        relocateDataBtn = "Realocar Dados"
+        statusInjected = "Injetado"
+        statusPendingChanges = "⚠ Mudanças pendentes"
+        antiTamperPill = "⚠ Anti-Tamper"
+        sigSavedPill = "SIG Salva ✓"
+        sigSpoofPill = "SIG Spoof"
+        pendingChangesWarn = "⚠ Você alterou o driver, variáveis ou assinatura. Gere e instale o APK abaixo para aplicar."
+        selectDriverFirst = "Selecione um driver .zip (lápis)"
+        generateUpdatedApk = "Gerar APK Atualizado (Aplicar Mudanças)"
+        generatePatchedApk = "Gerar APK com Driver Embutido"
+        noRootStep1Hint = "🛡 Passo 1 move os dados do jogo (Data/OBB/Media) p/ o Cofre KLEE antes de desinstalar e o Passo 2 realoca tudo de volta!"
+        noRootPatchedHint = "✓ Assinatura KLEE já presente — toque direto em '2. Instalar'."
+        noRootRemovedHint = "✓ Original removido! Toque em '2. Instalar' para instalar e realocar seus dados."
+        step1ProtectRemove = "1. Proteger & Remover"
+        step2Install = "2. Instalar"
+        step2InstallRelocate = "2. Instalar & Realocar Dados"
+        openAppBtn = "Abrir App"
+        launchAppBtn = "Lançar"
+        verifyBtn = "Verificar"
+        injectRoot1Tap = "Injetar Driver (Root · 1 Toque)"
+        updatePatchBtn = "Atualizar Patch"
+        restoreBtn = "Restaurar"
+        confirmInjectTitlePrefix = "Injetar Driver em"
+        confirmBuildNoRootTitle = "Gerar APK com Driver Embutido?"
+        antiTamperDetectedTitle = "⚠ Proteção Anti-Tamper Detectada"
+        confirmSigLine = "Salva o certificado X.509 original e ativa emulação de assinatura em runtime."
+        confirmEnvLineSuffix = "variável(is) Mesa/PanVK/Turnip serão aplicadas nativamente no boot."
+        confirmRootSteps = "Modo Root:\n1. Protege dados do jogo + backup dos APKs originais.\n2. Injeta libadrenotools + hooks Vulkan (sem Zygisk).\n3. Reassina, instala e devolve os dados automaticamente."
+        confirmNoRootSteps = "Modo Sem Root:\n1. Lê o APK instalado (inclusive splits).\n2. Embute o driver Vulkan + libadrenotools no APK.\n3. Reassina e salva em Download/KLEE-Driver-Injector/."
+        injectNowBtn = "Injetar Agora"
+        buildApkBtn = "Gerar APK"
+        confirmRestoreTitle = "Restaurar APK Original?"
+        confirmRestoreBody = "Remove a versão modificada, protege os dados e reinstala o(s) APK(s) originais intactos do backup."
+        restoreOriginalBtn = "Restaurar Original"
+        preserveSigTitle = "Salvar & Emular Assinatura Original"
+        preserveSigDesc = "Guarda o certificado X.509 original e o retorna em runtime (PMS hook) para evitar erro em checagens Java."
+        savedOrigShaLabel = "SHA-256 Original Salvo:"
+        mesaEnvTitle = "Variáveis Mesa / PanVK / Turnip"
+        envPlaceholder = "CHAVE=VALOR (uma por linha)"
+        envFooterHint = "Aplicadas via setenv() nativo antes de o driver Vulkan carregar."
+        pickAppTitle = "Escolher App / Jogo"
+        searchAppHint = "Buscar app ou jogo..."
+        appsFoundUnit = "apps encontrados"
+        systemTag = "Sistema"
+        systemDefault = "Padrão do Sistema"
+        detectedApiTitle = "API Gráfica Detectada"
+        angleRecOff = "Recomendado: deixe ANGLE DESLIGADO (app já usa Vulkan diretamente)."
+        angleRecOn = "Recomendado: ATIVE ANGLE para rodar este app OpenGL ES sobre o driver Vulkan."
+        angleRecHybrid = "Suporta ambas APIs: tente ANGLE desligado primeiro; ative se iniciar em OpenGL ES."
+        angleRecUi = "App sem engine nativa dedicada (UI Android padrão)."
+        inspectingLibs = "Inspecionando bibliotecas nativas (.so), classes.dex e manifest..."
+        customDriverLabel = "Driver Vulkan Customizado (.zip)"
+        forceAngleTitle = "Forçar Vulkan (ANGLE)"
+        forceAngleRootSub = "Traduz OpenGL ES para Vulkan automaticamente via Root."
+        forceAngleNoRootSub = "Marca para ANGLE (no Modo Sem Root, use o botão 'ANGLE' no card)."
+        patchExternalTitle = "Patch de Arquivo Externo"
+        bundleApksPrefix = "Pacote"
+        singleApkLabel = "APK Único"
+        obbDetectedTitle = "⚠ OBB Detectado no .xapk"
+        obbDetectedBodyPrefix = "Todos os splits APK serão reassinados, mas arquivos OBB devem ser copiados para Android/obb/"
+        noDriversImportedWarn = "Nenhum driver Vulkan .zip importado ainda. Vá à aba Drivers e importe um driver primeiro."
+        driverToEmbedLabel = "Driver Vulkan para Embutir (.zip)"
+        addToAppsListLabel = "Adicionar também à lista de Apps"
+        embedAndBuildBtn = "Embutir & Gerar APK"
+        driversTitle = "Drivers Vulkan"
+        driversSubtitle = "PanVK, Turnip & pacotes AdrenoTools (.zip)"
+        probeCardTitle = "Teste Nativo AdrenoTools"
+        probeFailedPrefix = "Falhou"
+        driversLibraryTitle = "Biblioteca de Drivers"
+        importedUnit = "importado(s)"
+        testDriverBtn = "Testar Driver"
+        emptyDriversTitle = "Nenhum driver importado"
+        emptyDriversBody = "Toque em 'Importar' no topo para carregar um pacote PanVK ou Turnip (.zip) ou compile na aba PanVK."
+        hardwareSocLabel = "SoC / Hardware"
+        vulkanStockLabel = "Vulkan Nativo"
+        eglStockLabel = "EGL Nativo"
+        panvkTitle = "PanVK Forge"
+        panvkSubtitle = "Estúdio para compilar & turbinar Mesa PanVK"
+        nonMaliBadge = "NÃO-MALI"
+        idealProfileLabel = "Perfil Ideal"
+        pageApiLabel = "Página / API"
+        panvkModeCloud = "Nuvem"
+        panvkModeCommunity = "Builds Prontas"
+        panvkModeLocal = "Terminal Local"
+        panvkImportedTitle = "PanVK Importado na Lista de Drivers!"
+        testPanvkNowBtn = "Testar PanVK Agora (Probe Nativo)"
+        buildRecipeTitle = "Receita de Compilação Mesa PanVK"
+        buildNameLabel = "Nome da Build (.adpkg.zip)"
+        panvkSourceTitle = "Fonte do Código-Fonte PanVK"
+        customGitUrlLabel = "URL Git Customizada (vazio = Mesa oficial)"
+        maliArchProfileLabel = "Perfil de Arquitetura Mali"
+        compilerOptLabel = "Otimização do Compilador (Meson)"
+        optRelease = "Release (-O3 · Máximo FPS)"
+        optDebugOpt = "DebugOptimized (-O2 · Estável + Símbolos)"
+        optMinSize = "MinSize (-Os · Menor Binário)"
+        ndkTargetApiLabel = "Android NDK Target API"
+        cpuTuningLabel = "Otimização de CPU (march)"
+        align16kTitle = "Alinhamento ELF 16 KB (Android 15/16)"
+        align16kDesc = "Passa -Wl,-z,max-page-size=16384 no linker para dispositivos com páginas de 16 KB."
+        grallocTitle = "Backend Gralloc Android (AHB / libui)"
+        grallocDesc = "Gera stubs gralloc para compatibilidade total de Swapchain e SurfaceFlinger."
+        ltoTitle = "ThinLTO (-Db_lto=true)"
+        ltoDesc = "Otimização em tempo de link (melhora performance de shaders; build ~3 min maior)."
+        stripTitle = "Remover Símbolos (llvm-strip)"
+        stripDesc = "Compacta libvulkan_panfrost.so de ~120 MB para ~18–26 MB (~6 MB no .zip)."
+        advancedSectionTitle = "Avançado: Branch, Patch .diff e Flags Meson"
+        branchTagLabel = "Branch / Tag / Commit (opcional)"
+        branchTagHint = "Ex: main, v1.7.0 ou hash do commit"
+        extraMesonLabel = "Flags Meson Extras"
+        ghActionsTitle = "Conexão GitHub Actions (Compilação Real)"
+        tokenOkPill = "TOKEN OK"
+        noTokenPill = "SEM TOKEN"
+        ghActionsDesc = "Dispara o workflow panvk-forge.yml no servidor Linux gratuito do GitHub e gera o .adpkg.zip pronto."
+        repoOwnerLabel = "Repositório (dono/repo)"
+        branchLabel = "Branch"
+        ghTokenLabel = "GitHub Personal Access Token (Actions: Write)"
+        publishReleaseTitle = "Publicar Release Automática (1-Toque)"
+        publishReleaseDesc = "Anexa o .adpkg.zip como release para baixar direto no app."
+        saveTokenBtn = "Salvar Token"
+        createTokenBtn = "Criar Token"
+        compileCloudNowBtn = "Compilar PanVK na Nuvem Agora"
+        cloudMonitorTitle = "Monitor de Compilações na Nuvem"
+        noCloudRunsYet = "Nenhuma compilação registrada ainda. Configure sua receita acima e inicie na nuvem!"
+        statusCompiling = "COMPILANDO..."
+        statusDone = "CONCLUÍDO ✓"
+        statusFailedPrefix = "FALHOU"
+        utcStartPrefix = "Início UTC"
+        openGithubLogs = "Abrir logs no GitHub"
+        yourCompiledBuilds = "Suas Builds PanVK Compiladas (1-Toque)"
+        communityHubTitle = "Hub Comunitário PanVK (Ao Vivo)"
+        communityHubDesc = "Builds reais compiladas de projetos open-source (sem token) — 1 toque baixa e importa para Drivers!"
+        communityHubEmpty = "Toque em 'Sync' acima para consultar as últimas versões PanVK no GitHub."
+        yourBuildPill = "SUA BUILD ✓"
+        idealGpuPill = "IDEAL P/ SUA GPU"
+        downloadImportPrefix = "Baixar & Importar"
+        localCompilerTitle = "Compilador Local Automático"
+        pillRunning = "RODANDO"
+        pillEnvReady = "AMBIENTE PRONTO"
+        pillNoRootOk = "SEM ROOT OK"
+        step1AutoSetupBtn = "1. Baixar e Preparar Ambiente Automático"
+        step1AutoSetupDesc = "Funciona SEM ROOT (PRoot integrado)! Baixa e instala Ubuntu 24.04 ARM64 (~30 MB), Clang/LLVM 18, Meson atualizado, Ninja, Glslang e NDK r30 ARM64 (~160 MB)."
+        step1EnvReadyPrefix = "1. Ambiente Ubuntu ARM64 + NDK r30 Pronto"
+        step2StartCompileBtn = "2. Começar a Compilar PanVK"
+        stopProcessBtn = "Parar Processo (Ctrl+C)"
+        chipProotNoRoot = "PRoot (Sem Root)"
+        chipRootChroot = "Root Chroot (Rápido)"
+        chipCheckEnv = "Checar Ambiente"
+        terminalPlaceholder = "$ digite um comando shell (ex: ls, git, meson)..."
+        executeDesc = "Executar"
+        compiledDriverDetected = "Driver PanVK Compilado Detectado!"
+        viewExportScript = "Ver / Exportar Script build_panvk.sh"
+        saveScriptBtn = "Salvar .sh"
+        copyScriptBtn = "Copiar .sh"
+        runtimeTuningTitle = "Tuning Runtime do PanVK (Variáveis Mesa)"
+        allowExperimentalDesc = "Obrigatório em várias builds PanVK para liberar GPUs Mali CSF/Valhall experimentais."
+        wsiAuto = "Automático (App)"
+        wsiImmediate = "IMMEDIATE (Sem V-Sync / Menor Lag)"
+        wsiMailbox = "MAILBOX (Triple Buffer Suave)"
+        wsiFifo = "FIFO (V-Sync Travado)"
+        disableShaderCacheDesc = "Útil para diagnosticar corrupção de shader cache após trocar de build PanVK."
+        applyTuningBtn = "Aplicar Tuning em Todos os Apps com PanVK"
+        wrapperTitle = "Wrapper Lab"
+        wrapperSubtitle = "Inspecione o driver nativo e monte seu wrapper Vulkan"
+        inspectStockBtn = "Analisar"
+        inspectingVulkan = "Inspecionando driver Vulkan nativo..."
+        stockReadErrorPrefix = "Não foi possível ler o Vulkan nativo"
+        suggestionsLabel = "Sugestões"
+        viewAllNativeExtsPrefix = "Ver todas as extensões do driver nativo"
+        wrapperBaseTitle = "Base do Wrapper / Patch"
+        targetDriverWrapLabel = "Driver Alvo para Envolver (Wrap)"
+        stockDeviceDriver = "Driver Nativo do Aparelho (Stock HAL)"
+        wrapperNameLabel = "Nome do Wrapper (.zip)"
+        wrapperExtsTitle = "Extensões Vulkan do Wrapper"
+        selectedExtsUnit = "selecionada(s)"
+        suggestedChip = "Sugeridas"
+        allMissingChip = "Todas Faltantes"
+        searchExtPlaceholder = "Buscar extensão (ex: dynamic_state, maintenance5)..."
+        catMissing = "Faltantes"
+        catEmulators = "Emuladores / DXVK"
+        catRendering = "Renderização"
+        catModernVulkan = "Vulkan Moderno"
+        catPerformance = "Performance / WSI"
+        catAll = "Todas"
+        suggestedPill = "Sugerida"
+        addCustomExtTitle = "Adicionar Extensão Personalizada"
+        gpuFeaturesTitle = "Recursos da GPU (Features)"
+        bcnCompatTitle = "Compatibilidade BCn (DXT1–BC7)"
+        bcnCompatDesc = "Expõe textureCompressionBC e formatos BC1–BC7 para jogos PC/Switch."
+        overridesTitle = "Overrides & Workarounds"
+        reportedApiLabel = "Versão Vulkan API Reportada"
+        driverOriginal = "Original do Driver"
+        forceVulkanPrefix = "Forçar Vulkan"
+        forcePresentModeLabel = "Forçar Present Mode (Swapchain WSI)"
+        gpuSpoofLabel = "GPU Spoof (para jogos com whitelist de GPU)"
+        gpuOriginal = "Original da GPU"
+        customName = "Nome Personalizado"
+        gpuNameToReport = "Nome da GPU para reportar"
+        safeFilterTitle = "Filtro Seguro vkCreateDevice"
+        safeShimsTitle = "Stubs Seguros de Entry-Points"
+        safeShimsDesc = "Fornece funções seguras para extensões emuladas (evita crash SIGSEGV)."
+        aniso16xTitle = "Anisotropia 16x"
+        aniso16xDesc = "Garante maxSamplerAnisotropy >= 16x nos limites da GPU."
+        buildWrapperBtn = "Gerar Wrapper (.zip)"
+        wrapperReadyTitle = "Wrapper Pronto & Importado!"
+        testWrapperBtn = "Testar Wrapper Agora (Probe Nativo)"
+        wrapperTestResultTitle = "Resultado do Teste do Wrapper"
+        wrapperActivePill = "WRAPPER ATIVO ✓"
+        loadedPill = "CARREGADO"
+        confirmedInVulkan = "Confirmadas no Vulkan"
+        logsTitle = "Diagnóstico & Logs"
+        logsSubtitle = "Boot trace, mapas Vulkan e logcat em tempo real"
+        shareReportTitle = "Compartilhar Relatório KLEE"
+        actionHistoryTitle = "Histórico da Sessão"
+        emptyLogsText = "Nenhuma ação registrada nesta sessão."
+        linesUnit = "linhas"
+        verificationPrefix = "Verificação"
         mapsLabel = "Mapas"
-    )
+        exportCompileLogBtn = "Enviar Log de Compilação (.txt)"
+    }}
 
-    val EN = AppStrings(
-        navApps = "Apps",
-        navDrivers = "Drivers",
-        navPanvk = "PanVK",
-        navWrapper = "Wrapper",
-        navLogs = "Logs",
-        langDialogTitle = "App Language",
-        langDialogSubtitle = "Automatically detects your system language or switch manually anytime.",
-        langAutoLabel = "Automatic (System)",
-        langAutoDetectedPrefix = "Detected",
-        closeBtn = "Close",
-        saveBtn = "Save",
-        cancelBtn = "Cancel",
-        updateBtn = "Update",
-        importBtn = "Import",
-        exportBtn = "Export",
-        clearBtn = "Clear",
-        syncBtn = "Sync",
-        removeBtn = "Remove",
-        editLabel = "Edit",
-        addBtn = "Add",
-        activeUnit = "active",
-        errorPill = "ERROR",
-        presentOk = "Present ✓",
-        absentLabel = "Missing",
-        nativeOk = "Native ✓",
-        extensionsLabel = "Extensions",
-        appsHeaderSubtitle = "PanVK Forge · Wrapper Lab · No Zygisk",
-        addAppBtn = "Add App",
-        externalApkBtn = "APK / XAPK",
-        modeRootTitle = "Root Mode · 1-Tap",
-        modeNoRootTitle = "No-Root Mode · Universal",
-        modeRootBadge = "ROOT",
-        modeNoRootBadge = "NO-ROOT",
-        noRootModeSubtitle = "Embeds .zip driver + original signature directly inside the APK",
-        statApps = "Apps",
-        statInjected = "Injected",
-        statDrivers = "Drivers",
-        exportNoRootSwitch = "Export No-Root APK (embedded driver)",
-        rootGrantHint = "Using KernelSU/Magisk? Grant Root access and tap Recheck.",
-        recheckBtn = "Recheck",
-        processingApk = "Processing APK...",
-        externalApkReady = "External APK Ready",
-        origSigPill = "Original SIG ✓",
-        xapkObbWarnPrefix = "⚠ This .xapk includes OBB files. Copy OBB files to Android/obb/",
-        uninstallBtn = "Uninstall",
-        installRoot1Tap = "Install (Root · 1-Tap)",
-        installApk2 = "2. Install APK",
-        installApkBtn = "Install APK",
-        myAppsGames = "My Apps & Games",
-        configuredUnit = "configured",
-        emptyAppsTitle = "No apps configured yet",
-        emptyAppsBody = "Import a Vulkan .zip driver in the Drivers tab and tap 'Add App' above to get started.",
-        driverRemoved = "Driver Removed",
-        vaultProtectedTitle = "🛡 Game Data Protected in KLEE Vault",
-        vaultAutoRestoreNote = "auto-restores after install",
-        relocateNowBtn = "Restore",
-        protectDataBtn = "Protect Data",
-        relocateDataBtn = "Restore Data",
-        statusInjected = "Injected",
-        statusPendingChanges = "⚠ Pending changes",
-        antiTamperPill = "⚠ Anti-Tamper",
-        sigSavedPill = "SIG Saved ✓",
-        sigSpoofPill = "SIG Spoof",
-        pendingChangesWarn = "⚠ Driver, env vars, or signature changed. Rebuild and install the APK below to apply.",
-        selectDriverFirst = "Select a .zip driver first (pencil)",
-        generateUpdatedApk = "Build Updated APK (Apply Changes)",
-        generatePatchedApk = "Build APK with Embedded Driver",
-        noRootStep1Hint = "🛡 Step 1 moves game data (Data/OBB/Media) to KLEE Vault before uninstall, and Step 2 restores everything automatically!",
-        noRootPatchedHint = "✓ KLEE signature already active — tap '2. Install' directly.",
-        noRootRemovedHint = "✓ Original removed! Tap '2. Install' to install and restore your data.",
-        step1ProtectRemove = "1. Protect & Remove",
-        step2Install = "2. Install",
-        step2InstallRelocate = "2. Install & Restore Data",
-        openAppBtn = "Open App",
-        launchAppBtn = "Launch",
-        verifyBtn = "Verify",
-        injectRoot1Tap = "Inject Driver (Root · 1-Tap)",
-        updatePatchBtn = "Update Patch",
-        restoreBtn = "Restore",
-        confirmInjectTitlePrefix = "Inject Driver into",
-        confirmBuildNoRootTitle = "Build APK with Embedded Driver?",
-        antiTamperDetectedTitle = "⚠ Anti-Tamper Protection Detected",
-        confirmSigLine = "Saves the original X.509 certificate and enables runtime signature spoofing.",
-        confirmEnvLineSuffix = "Mesa/PanVK/Turnip env var(s) will be applied natively at boot.",
-        confirmRootSteps = "Root Mode:\n1. Protects game data + backs up original APKs.\n2. Injects libadrenotools + Vulkan hooks (no Zygisk).\n3. Re-signs, installs, and restores game data automatically.",
-        confirmNoRootSteps = "No-Root Mode:\n1. Reads the installed APK (including splits).\n2. Embeds the Vulkan driver + libadrenotools into the APK.\n3. Re-signs and saves to Download/KLEE-Driver-Injector/.",
-        injectNowBtn = "Inject Now",
-        buildApkBtn = "Build APK",
-        confirmRestoreTitle = "Restore Original APK?",
-        confirmRestoreBody = "Removes the patched version, protects game data, and reinstalls the intact original APK(s) from backup.",
-        restoreOriginalBtn = "Restore Original",
-        preserveSigTitle = "Save & Spoof Original Signature",
-        preserveSigDesc = "Stores the original X.509 certificate and returns it at runtime (PMS hook) to satisfy Java signature checks.",
-        savedOrigShaLabel = "Saved Original SHA-256:",
-        mesaEnvTitle = "Mesa / PanVK / Turnip Variables",
-        envPlaceholder = "KEY=VALUE (one per line)",
-        envFooterHint = "Applied via native setenv() before the Vulkan driver loads.",
-        pickAppTitle = "Choose App / Game",
-        searchAppHint = "Search app or game...",
-        appsFoundUnit = "apps found",
-        systemTag = "System",
-        systemDefault = "System Default",
-        detectedApiTitle = "Detected Graphics API",
-        angleRecOff = "Recommended: keep ANGLE OFF (app already uses Vulkan directly).",
-        angleRecOn = "Recommended: enable ANGLE to run this OpenGL ES app over Vulkan.",
-        angleRecHybrid = "Supports both APIs: try ANGLE off first; enable if it boots in OpenGL ES.",
-        angleRecUi = "App without a dedicated native graphics engine (standard Android UI).",
-        inspectingLibs = "Inspecting native libraries (.so), classes.dex, and manifest...",
-        customDriverLabel = "Custom Vulkan Driver (.zip)",
-        forceAngleTitle = "Force Vulkan (ANGLE)",
-        forceAngleRootSub = "Automatically translates OpenGL ES to Vulkan via Root.",
-        forceAngleNoRootSub = "Marks for ANGLE (in No-Root Mode, use the 'ANGLE' button on the card).",
-        patchExternalTitle = "Patch External Archive",
-        bundleApksPrefix = "Bundle",
-        singleApkLabel = "Single APK",
-        obbDetectedTitle = "⚠ OBB Detected in .xapk",
-        obbDetectedBodyPrefix = "All split APKs will be re-signed, while OBB files should be copied to Android/obb/",
-        noDriversImportedWarn = "No Vulkan .zip drivers imported yet. Go to the Drivers tab and import one first.",
-        driverToEmbedLabel = "Vulkan Driver to Embed (.zip)",
-        addToAppsListLabel = "Also add to Apps list",
-        embedAndBuildBtn = "Embed & Build APK",
-        driversTitle = "Vulkan Drivers",
-        driversSubtitle = "PanVK, Turnip & AdrenoTools packages (.zip)",
-        probeCardTitle = "Native AdrenoTools Probe",
-        probeFailedPrefix = "Failed",
-        driversLibraryTitle = "Driver Library",
-        importedUnit = "imported",
-        testDriverBtn = "Test Driver",
-        emptyDriversTitle = "No Vulkan drivers imported",
-        emptyDriversBody = "Tap 'Import' at the top to load a PanVK or Turnip (.zip) package, or compile one in the PanVK tab.",
-        hardwareSocLabel = "SoC / Hardware",
-        vulkanStockLabel = "Stock Vulkan",
-        eglStockLabel = "Stock EGL",
-        panvkTitle = "PanVK Forge",
-        panvkSubtitle = "Dedicated studio to build & tune Mesa PanVK",
-        nonMaliBadge = "NON-MALI",
-        idealProfileLabel = "Ideal Profile",
-        pageApiLabel = "Page / API",
-        panvkModeCloud = "Cloud",
-        panvkModeCommunity = "Prebuilt Hub",
-        panvkModeLocal = "Local Terminal",
-        panvkImportedTitle = "PanVK Imported to Drivers!",
-        testPanvkNowBtn = "Test PanVK Now (Native Probe)",
-        buildRecipeTitle = "Mesa PanVK Build Recipe",
-        buildNameLabel = "Build Name (.adpkg.zip)",
-        panvkSourceTitle = "PanVK Source Repository",
-        customGitUrlLabel = "Custom Git URL (empty = official Mesa)",
-        maliArchProfileLabel = "Mali Architecture Profile",
-        compilerOptLabel = "Compiler Optimization (Meson)",
-        optRelease = "Release (-O3 · Max FPS)",
-        optDebugOpt = "DebugOptimized (-O2 · Stable + Symbols)",
-        optMinSize = "MinSize (-Os · Smallest Binary)",
-        ndkTargetApiLabel = "Android NDK Target API",
-        cpuTuningLabel = "CPU Tuning (march)",
-        align16kTitle = "16 KB ELF Alignment (Android 15/16)",
-        align16kDesc = "Passes -Wl,-z,max-page-size=16384 to the linker for 16 KB page-size devices.",
-        grallocTitle = "Android Gralloc Backend (AHB / libui)",
-        grallocDesc = "Generates gralloc stubs for full Swapchain & SurfaceFlinger compatibility.",
-        ltoTitle = "ThinLTO (-Db_lto=true)",
-        ltoDesc = "Link-time optimization (faster shader compiler; ~3 min longer build).",
-        stripTitle = "Strip Debug Symbols (llvm-strip)",
-        stripDesc = "Shrinks libvulkan_panfrost.so from ~120 MB down to ~18–26 MB (~6 MB zipped).",
-        advancedSectionTitle = "Advanced: Branch, .diff Patch & Meson Flags",
-        branchTagLabel = "Branch / Tag / Commit (optional)",
-        branchTagHint = "e.g. main, v1.7.0 or commit hash",
-        extraMesonLabel = "Extra Meson Flags",
-        ghActionsTitle = "GitHub Actions Connection (Real Cloud Build)",
-        tokenOkPill = "TOKEN OK",
-        noTokenPill = "NO TOKEN",
-        ghActionsDesc = "Triggers panvk-forge.yml on GitHub's free Linux servers and builds a ready-to-use .adpkg.zip.",
-        repoOwnerLabel = "Repository (owner/repo)",
-        branchLabel = "Branch",
-        ghTokenLabel = "GitHub Personal Access Token (Actions: Write)",
-        publishReleaseTitle = "Auto-Publish Release (1-Tap)",
-        publishReleaseDesc = "Attaches the .adpkg.zip as a release so you can download it right inside the app.",
-        saveTokenBtn = "Save Token",
-        createTokenBtn = "Create Token",
-        compileCloudNowBtn = "Compile PanVK in Cloud Now",
-        cloudMonitorTitle = "Cloud Build Monitor",
-        noCloudRunsYet = "No PanVK Forge cloud builds yet. Configure your recipe above and start building!",
-        statusCompiling = "BUILDING...",
-        statusDone = "DONE ✓",
-        statusFailedPrefix = "FAILED",
-        utcStartPrefix = "Started UTC",
-        openGithubLogs = "Open logs on GitHub",
-        yourCompiledBuilds = "Your Compiled PanVK Builds (1-Tap)",
-        communityHubTitle = "PanVK Community Hub (Live)",
-        communityHubDesc = "Real prebuilt drivers from open-source repos (no token needed) — 1 tap downloads and imports to Drivers!",
-        communityHubEmpty = "Tap 'Sync' above to fetch the latest PanVK releases from GitHub.",
-        yourBuildPill = "YOUR BUILD ✓",
-        idealGpuPill = "BEST FOR YOUR GPU",
-        downloadImportPrefix = "Download & Import",
-        localCompilerTitle = "Automatic Local Compiler",
-        pillRunning = "RUNNING",
-        pillEnvReady = "ENV READY",
-        pillNoRootOk = "NO-ROOT OK",
-        step1AutoSetupBtn = "1. Download & Setup Environment Auto",
-        step1AutoSetupDesc = "Works WITHOUT ROOT (built-in PRoot)! Automatically installs Ubuntu 24.04 ARM64 (~30 MB), Clang/LLVM 18, latest Meson, Ninja, Glslang & Android NDK r30 ARM64 (~160 MB).",
-        step1EnvReadyPrefix = "1. Ubuntu ARM64 + NDK r30 Ready",
-        step2StartCompileBtn = "2. Start Compiling PanVK",
-        stopProcessBtn = "Stop Process (Ctrl+C)",
-        chipProotNoRoot = "PRoot (No Root)",
-        chipRootChroot = "Root Chroot (Fast)",
-        chipCheckEnv = "Check Env",
-        terminalPlaceholder = "$ enter a shell command (e.g. ls, git, meson)...",
-        executeDesc = "Run",
-        compiledDriverDetected = "Compiled PanVK Driver Detected!",
-        viewExportScript = "View / Export build_panvk.sh Script",
-        saveScriptBtn = "Save .sh",
-        copyScriptBtn = "Copy .sh",
-        runtimeTuningTitle = "PanVK Runtime Tuning (Mesa Env Vars)",
-        allowExperimentalDesc = "Required on many PanVK builds to unlock experimental Mali CSF/Valhall GPUs.",
-        wsiAuto = "Automatic (App)",
-        wsiImmediate = "IMMEDIATE (No V-Sync / Lowest Lag)",
-        wsiMailbox = "MAILBOX (Smooth Triple Buffer)",
-        wsiFifo = "FIFO (Locked V-Sync)",
-        disableShaderCacheDesc = "Useful for diagnosing shader cache corruption after switching PanVK builds.",
-        applyTuningBtn = "Apply Tuning to All PanVK Apps",
-        wrapperTitle = "Wrapper Lab",
-        wrapperSubtitle = "Inspect your native GPU driver and build a custom Vulkan wrapper",
-        inspectStockBtn = "Inspect",
-        inspectingVulkan = "Inspecting native Vulkan driver...",
-        stockReadErrorPrefix = "Unable to read native Vulkan",
-        suggestionsLabel = "Suggestions",
-        viewAllNativeExtsPrefix = "View all native driver extensions",
-        wrapperBaseTitle = "Wrapper / Patch Base",
-        targetDriverWrapLabel = "Target Driver to Wrap",
-        stockDeviceDriver = "Device Stock Driver (Stock HAL)",
-        wrapperNameLabel = "Wrapper Name (.zip)",
-        wrapperExtsTitle = "Wrapper Vulkan Extensions",
-        selectedExtsUnit = "selected",
-        suggestedChip = "Suggested",
-        allMissingChip = "All Missing",
-        searchExtPlaceholder = "Search extension (e.g. dynamic_state, maintenance5)...",
-        catMissing = "Missing",
-        catEmulators = "Emulators / DXVK",
-        catRendering = "Rendering",
-        catModernVulkan = "Modern Vulkan",
-        catPerformance = "Performance / WSI",
-        catAll = "All",
-        suggestedPill = "Suggested",
-        addCustomExtTitle = "Add Custom Extension",
-        gpuFeaturesTitle = "GPU Features",
-        bcnCompatTitle = "BCn Compatibility (DXT1–BC7)",
-        bcnCompatDesc = "Exposes textureCompressionBC and BC1–BC7 formats for PC/Switch games.",
-        overridesTitle = "Overrides & Workarounds",
-        reportedApiLabel = "Reported Vulkan API Version",
-        driverOriginal = "Driver Original",
-        forceVulkanPrefix = "Force Vulkan",
-        forcePresentModeLabel = "Force Present Mode (WSI Swapchain)",
-        gpuSpoofLabel = "GPU Spoof (for GPU-whitelisted games)",
-        gpuOriginal = "Original GPU",
-        customName = "Custom Name",
-        gpuNameToReport = "GPU name to report",
-        safeFilterTitle = "Safe vkCreateDevice Filter",
-        safeShimsTitle = "Safe Entry-Point Stubs",
-        safeShimsDesc = "Provides safe no-op stubs for emulated extensions (prevents SIGSEGV crashes).",
-        aniso16xTitle = "16x Anisotropy",
-        aniso16xDesc = "Guarantees maxSamplerAnisotropy >= 16x in GPU limits.",
-        buildWrapperBtn = "Build Wrapper (.zip)",
-        wrapperReadyTitle = "Wrapper Ready & Imported!",
-        testWrapperBtn = "Test Wrapper Now (Native Probe)",
-        wrapperTestResultTitle = "Wrapper Probe Result",
-        wrapperActivePill = "WRAPPER ACTIVE ✓",
-        loadedPill = "LOADED",
-        confirmedInVulkan = "Confirmed in Vulkan",
-        logsTitle = "Diagnostics & Logs",
-        logsSubtitle = "Live boot trace, Vulkan maps & logcat",
-        shareReportTitle = "Share KLEE Report",
-        actionHistoryTitle = "Session History",
-        emptyLogsText = "No actions recorded in this session.",
-        linesUnit = "lines",
-        verificationPrefix = "Verification",
+    val EN: AppStrings by lazy { appStrings {
+        navApps = "Apps"
+        navDrivers = "Drivers"
+        navPanvk = "PanVK"
+        navWrapper = "Wrapper"
+        navLogs = "Logs"
+        langDialogTitle = "App Language"
+        langDialogSubtitle = "Automatically detects your system language or switch manually anytime."
+        langAutoLabel = "Automatic (System)"
+        langAutoDetectedPrefix = "Detected"
+        closeBtn = "Close"
+        saveBtn = "Save"
+        cancelBtn = "Cancel"
+        updateBtn = "Update"
+        importBtn = "Import"
+        exportBtn = "Export"
+        clearBtn = "Clear"
+        syncBtn = "Sync"
+        removeBtn = "Remove"
+        editLabel = "Edit"
+        addBtn = "Add"
+        activeUnit = "active"
+        errorPill = "ERROR"
+        presentOk = "Present ✓"
+        absentLabel = "Missing"
+        nativeOk = "Native ✓"
+        extensionsLabel = "Extensions"
+        appsHeaderSubtitle = "PanVK Forge · Wrapper Lab · No Zygisk"
+        addAppBtn = "Add App"
+        externalApkBtn = "APK / XAPK"
+        modeRootTitle = "Root Mode · 1-Tap"
+        modeNoRootTitle = "No-Root Mode · Universal"
+        modeRootBadge = "ROOT"
+        modeNoRootBadge = "NO-ROOT"
+        noRootModeSubtitle = "Embeds .zip driver + original signature directly inside the APK"
+        statApps = "Apps"
+        statInjected = "Injected"
+        statDrivers = "Drivers"
+        exportNoRootSwitch = "Export No-Root APK (embedded driver)"
+        rootGrantHint = "Using KernelSU/Magisk? Grant Root access and tap Recheck."
+        recheckBtn = "Recheck"
+        processingApk = "Processing APK..."
+        externalApkReady = "External APK Ready"
+        origSigPill = "Original SIG ✓"
+        xapkObbWarnPrefix = "⚠ This .xapk includes OBB files. Copy OBB files to Android/obb/"
+        uninstallBtn = "Uninstall"
+        installRoot1Tap = "Install (Root · 1-Tap)"
+        installApk2 = "2. Install APK"
+        installApkBtn = "Install APK"
+        myAppsGames = "My Apps & Games"
+        configuredUnit = "configured"
+        emptyAppsTitle = "No apps configured yet"
+        emptyAppsBody = "Import a Vulkan .zip driver in the Drivers tab and tap 'Add App' above to get started."
+        driverRemoved = "Driver Removed"
+        vaultProtectedTitle = "🛡 Game Data Protected in KLEE Vault"
+        vaultAutoRestoreNote = "auto-restores after install"
+        relocateNowBtn = "Restore"
+        protectDataBtn = "Protect Data"
+        relocateDataBtn = "Restore Data"
+        statusInjected = "Injected"
+        statusPendingChanges = "⚠ Pending changes"
+        antiTamperPill = "⚠ Anti-Tamper"
+        sigSavedPill = "SIG Saved ✓"
+        sigSpoofPill = "SIG Spoof"
+        pendingChangesWarn = "⚠ Driver, env vars, or signature changed. Rebuild and install the APK below to apply."
+        selectDriverFirst = "Select a .zip driver first (pencil)"
+        generateUpdatedApk = "Build Updated APK (Apply Changes)"
+        generatePatchedApk = "Build APK with Embedded Driver"
+        noRootStep1Hint = "🛡 Step 1 moves game data (Data/OBB/Media) to KLEE Vault before uninstall, and Step 2 restores everything automatically!"
+        noRootPatchedHint = "✓ KLEE signature already active — tap '2. Install' directly."
+        noRootRemovedHint = "✓ Original removed! Tap '2. Install' to install and restore your data."
+        step1ProtectRemove = "1. Protect & Remove"
+        step2Install = "2. Install"
+        step2InstallRelocate = "2. Install & Restore Data"
+        openAppBtn = "Open App"
+        launchAppBtn = "Launch"
+        verifyBtn = "Verify"
+        injectRoot1Tap = "Inject Driver (Root · 1-Tap)"
+        updatePatchBtn = "Update Patch"
+        restoreBtn = "Restore"
+        confirmInjectTitlePrefix = "Inject Driver into"
+        confirmBuildNoRootTitle = "Build APK with Embedded Driver?"
+        antiTamperDetectedTitle = "⚠ Anti-Tamper Protection Detected"
+        confirmSigLine = "Saves the original X.509 certificate and enables runtime signature spoofing."
+        confirmEnvLineSuffix = "Mesa/PanVK/Turnip env var(s) will be applied natively at boot."
+        confirmRootSteps = "Root Mode:\n1. Protects game data + backs up original APKs.\n2. Injects libadrenotools + Vulkan hooks (no Zygisk).\n3. Re-signs, installs, and restores game data automatically."
+        confirmNoRootSteps = "No-Root Mode:\n1. Reads the installed APK (including splits).\n2. Embeds the Vulkan driver + libadrenotools into the APK.\n3. Re-signs and saves to Download/KLEE-Driver-Injector/."
+        injectNowBtn = "Inject Now"
+        buildApkBtn = "Build APK"
+        confirmRestoreTitle = "Restore Original APK?"
+        confirmRestoreBody = "Removes the patched version, protects game data, and reinstalls the intact original APK(s) from backup."
+        restoreOriginalBtn = "Restore Original"
+        preserveSigTitle = "Save & Spoof Original Signature"
+        preserveSigDesc = "Stores the original X.509 certificate and returns it at runtime (PMS hook) to satisfy Java signature checks."
+        savedOrigShaLabel = "Saved Original SHA-256:"
+        mesaEnvTitle = "Mesa / PanVK / Turnip Variables"
+        envPlaceholder = "KEY=VALUE (one per line)"
+        envFooterHint = "Applied via native setenv() before the Vulkan driver loads."
+        pickAppTitle = "Choose App / Game"
+        searchAppHint = "Search app or game..."
+        appsFoundUnit = "apps found"
+        systemTag = "System"
+        systemDefault = "System Default"
+        detectedApiTitle = "Detected Graphics API"
+        angleRecOff = "Recommended: keep ANGLE OFF (app already uses Vulkan directly)."
+        angleRecOn = "Recommended: enable ANGLE to run this OpenGL ES app over Vulkan."
+        angleRecHybrid = "Supports both APIs: try ANGLE off first; enable if it boots in OpenGL ES."
+        angleRecUi = "App without a dedicated native graphics engine (standard Android UI)."
+        inspectingLibs = "Inspecting native libraries (.so), classes.dex, and manifest..."
+        customDriverLabel = "Custom Vulkan Driver (.zip)"
+        forceAngleTitle = "Force Vulkan (ANGLE)"
+        forceAngleRootSub = "Automatically translates OpenGL ES to Vulkan via Root."
+        forceAngleNoRootSub = "Marks for ANGLE (in No-Root Mode, use the 'ANGLE' button on the card)."
+        patchExternalTitle = "Patch External Archive"
+        bundleApksPrefix = "Bundle"
+        singleApkLabel = "Single APK"
+        obbDetectedTitle = "⚠ OBB Detected in .xapk"
+        obbDetectedBodyPrefix = "All split APKs will be re-signed, while OBB files should be copied to Android/obb/"
+        noDriversImportedWarn = "No Vulkan .zip drivers imported yet. Go to the Drivers tab and import one first."
+        driverToEmbedLabel = "Vulkan Driver to Embed (.zip)"
+        addToAppsListLabel = "Also add to Apps list"
+        embedAndBuildBtn = "Embed & Build APK"
+        driversTitle = "Vulkan Drivers"
+        driversSubtitle = "PanVK, Turnip & AdrenoTools packages (.zip)"
+        probeCardTitle = "Native AdrenoTools Probe"
+        probeFailedPrefix = "Failed"
+        driversLibraryTitle = "Driver Library"
+        importedUnit = "imported"
+        testDriverBtn = "Test Driver"
+        emptyDriversTitle = "No Vulkan drivers imported"
+        emptyDriversBody = "Tap 'Import' at the top to load a PanVK or Turnip (.zip) package, or compile one in the PanVK tab."
+        hardwareSocLabel = "SoC / Hardware"
+        vulkanStockLabel = "Stock Vulkan"
+        eglStockLabel = "Stock EGL"
+        panvkTitle = "PanVK Forge"
+        panvkSubtitle = "Dedicated studio to build & tune Mesa PanVK"
+        nonMaliBadge = "NON-MALI"
+        idealProfileLabel = "Ideal Profile"
+        pageApiLabel = "Page / API"
+        panvkModeCloud = "Cloud"
+        panvkModeCommunity = "Prebuilt Hub"
+        panvkModeLocal = "Local Terminal"
+        panvkImportedTitle = "PanVK Imported to Drivers!"
+        testPanvkNowBtn = "Test PanVK Now (Native Probe)"
+        buildRecipeTitle = "Mesa PanVK Build Recipe"
+        buildNameLabel = "Build Name (.adpkg.zip)"
+        panvkSourceTitle = "PanVK Source Repository"
+        customGitUrlLabel = "Custom Git URL (empty = official Mesa)"
+        maliArchProfileLabel = "Mali Architecture Profile"
+        compilerOptLabel = "Compiler Optimization (Meson)"
+        optRelease = "Release (-O3 · Max FPS)"
+        optDebugOpt = "DebugOptimized (-O2 · Stable + Symbols)"
+        optMinSize = "MinSize (-Os · Smallest Binary)"
+        ndkTargetApiLabel = "Android NDK Target API"
+        cpuTuningLabel = "CPU Tuning (march)"
+        align16kTitle = "16 KB ELF Alignment (Android 15/16)"
+        align16kDesc = "Passes -Wl,-z,max-page-size=16384 to the linker for 16 KB page-size devices."
+        grallocTitle = "Android Gralloc Backend (AHB / libui)"
+        grallocDesc = "Generates gralloc stubs for full Swapchain & SurfaceFlinger compatibility."
+        ltoTitle = "ThinLTO (-Db_lto=true)"
+        ltoDesc = "Link-time optimization (faster shader compiler; ~3 min longer build)."
+        stripTitle = "Strip Debug Symbols (llvm-strip)"
+        stripDesc = "Shrinks libvulkan_panfrost.so from ~120 MB down to ~18–26 MB (~6 MB zipped)."
+        advancedSectionTitle = "Advanced: Branch, .diff Patch & Meson Flags"
+        branchTagLabel = "Branch / Tag / Commit (optional)"
+        branchTagHint = "e.g. main, v1.7.0 or commit hash"
+        extraMesonLabel = "Extra Meson Flags"
+        ghActionsTitle = "GitHub Actions Connection (Real Cloud Build)"
+        tokenOkPill = "TOKEN OK"
+        noTokenPill = "NO TOKEN"
+        ghActionsDesc = "Triggers panvk-forge.yml on GitHub's free Linux servers and builds a ready-to-use .adpkg.zip."
+        repoOwnerLabel = "Repository (owner/repo)"
+        branchLabel = "Branch"
+        ghTokenLabel = "GitHub Personal Access Token (Actions: Write)"
+        publishReleaseTitle = "Auto-Publish Release (1-Tap)"
+        publishReleaseDesc = "Attaches the .adpkg.zip as a release so you can download it right inside the app."
+        saveTokenBtn = "Save Token"
+        createTokenBtn = "Create Token"
+        compileCloudNowBtn = "Compile PanVK in Cloud Now"
+        cloudMonitorTitle = "Cloud Build Monitor"
+        noCloudRunsYet = "No PanVK Forge cloud builds yet. Configure your recipe above and start building!"
+        statusCompiling = "BUILDING..."
+        statusDone = "DONE ✓"
+        statusFailedPrefix = "FAILED"
+        utcStartPrefix = "Started UTC"
+        openGithubLogs = "Open logs on GitHub"
+        yourCompiledBuilds = "Your Compiled PanVK Builds (1-Tap)"
+        communityHubTitle = "PanVK Community Hub (Live)"
+        communityHubDesc = "Real prebuilt drivers from open-source repos (no token needed) — 1 tap downloads and imports to Drivers!"
+        communityHubEmpty = "Tap 'Sync' above to fetch the latest PanVK releases from GitHub."
+        yourBuildPill = "YOUR BUILD ✓"
+        idealGpuPill = "BEST FOR YOUR GPU"
+        downloadImportPrefix = "Download & Import"
+        localCompilerTitle = "Automatic Local Compiler"
+        pillRunning = "RUNNING"
+        pillEnvReady = "ENV READY"
+        pillNoRootOk = "NO-ROOT OK"
+        step1AutoSetupBtn = "1. Download & Setup Environment Auto"
+        step1AutoSetupDesc = "Works WITHOUT ROOT (built-in PRoot)! Automatically installs Ubuntu 24.04 ARM64 (~30 MB), Clang/LLVM 18, latest Meson, Ninja, Glslang & Android NDK r30 ARM64 (~160 MB)."
+        step1EnvReadyPrefix = "1. Ubuntu ARM64 + NDK r30 Ready"
+        step2StartCompileBtn = "2. Start Compiling PanVK"
+        stopProcessBtn = "Stop Process (Ctrl+C)"
+        chipProotNoRoot = "PRoot (No Root)"
+        chipRootChroot = "Root Chroot (Fast)"
+        chipCheckEnv = "Check Env"
+        terminalPlaceholder = "$ enter a shell command (e.g. ls, git, meson)..."
+        executeDesc = "Run"
+        compiledDriverDetected = "Compiled PanVK Driver Detected!"
+        viewExportScript = "View / Export build_panvk.sh Script"
+        saveScriptBtn = "Save .sh"
+        copyScriptBtn = "Copy .sh"
+        runtimeTuningTitle = "PanVK Runtime Tuning (Mesa Env Vars)"
+        allowExperimentalDesc = "Required on many PanVK builds to unlock experimental Mali CSF/Valhall GPUs."
+        wsiAuto = "Automatic (App)"
+        wsiImmediate = "IMMEDIATE (No V-Sync / Lowest Lag)"
+        wsiMailbox = "MAILBOX (Smooth Triple Buffer)"
+        wsiFifo = "FIFO (Locked V-Sync)"
+        disableShaderCacheDesc = "Useful for diagnosing shader cache corruption after switching PanVK builds."
+        applyTuningBtn = "Apply Tuning to All PanVK Apps"
+        wrapperTitle = "Wrapper Lab"
+        wrapperSubtitle = "Inspect your native GPU driver and build a custom Vulkan wrapper"
+        inspectStockBtn = "Inspect"
+        inspectingVulkan = "Inspecting native Vulkan driver..."
+        stockReadErrorPrefix = "Unable to read native Vulkan"
+        suggestionsLabel = "Suggestions"
+        viewAllNativeExtsPrefix = "View all native driver extensions"
+        wrapperBaseTitle = "Wrapper / Patch Base"
+        targetDriverWrapLabel = "Target Driver to Wrap"
+        stockDeviceDriver = "Device Stock Driver (Stock HAL)"
+        wrapperNameLabel = "Wrapper Name (.zip)"
+        wrapperExtsTitle = "Wrapper Vulkan Extensions"
+        selectedExtsUnit = "selected"
+        suggestedChip = "Suggested"
+        allMissingChip = "All Missing"
+        searchExtPlaceholder = "Search extension (e.g. dynamic_state, maintenance5)..."
+        catMissing = "Missing"
+        catEmulators = "Emulators / DXVK"
+        catRendering = "Rendering"
+        catModernVulkan = "Modern Vulkan"
+        catPerformance = "Performance / WSI"
+        catAll = "All"
+        suggestedPill = "Suggested"
+        addCustomExtTitle = "Add Custom Extension"
+        gpuFeaturesTitle = "GPU Features"
+        bcnCompatTitle = "BCn Compatibility (DXT1–BC7)"
+        bcnCompatDesc = "Exposes textureCompressionBC and BC1–BC7 formats for PC/Switch games."
+        overridesTitle = "Overrides & Workarounds"
+        reportedApiLabel = "Reported Vulkan API Version"
+        driverOriginal = "Driver Original"
+        forceVulkanPrefix = "Force Vulkan"
+        forcePresentModeLabel = "Force Present Mode (WSI Swapchain)"
+        gpuSpoofLabel = "GPU Spoof (for GPU-whitelisted games)"
+        gpuOriginal = "Original GPU"
+        customName = "Custom Name"
+        gpuNameToReport = "GPU name to report"
+        safeFilterTitle = "Safe vkCreateDevice Filter"
+        safeShimsTitle = "Safe Entry-Point Stubs"
+        safeShimsDesc = "Provides safe no-op stubs for emulated extensions (prevents SIGSEGV crashes)."
+        aniso16xTitle = "16x Anisotropy"
+        aniso16xDesc = "Guarantees maxSamplerAnisotropy >= 16x in GPU limits."
+        buildWrapperBtn = "Build Wrapper (.zip)"
+        wrapperReadyTitle = "Wrapper Ready & Imported!"
+        testWrapperBtn = "Test Wrapper Now (Native Probe)"
+        wrapperTestResultTitle = "Wrapper Probe Result"
+        wrapperActivePill = "WRAPPER ACTIVE ✓"
+        loadedPill = "LOADED"
+        confirmedInVulkan = "Confirmed in Vulkan"
+        logsTitle = "Diagnostics & Logs"
+        logsSubtitle = "Live boot trace, Vulkan maps & logcat"
+        shareReportTitle = "Share KLEE Report"
+        actionHistoryTitle = "Session History"
+        emptyLogsText = "No actions recorded in this session."
+        linesUnit = "lines"
+        verificationPrefix = "Verification"
         mapsLabel = "Maps"
-    )
+        exportCompileLogBtn = "Share Compilation Log (.txt)"
+    }}
 }
