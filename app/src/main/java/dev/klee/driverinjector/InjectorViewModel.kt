@@ -85,6 +85,24 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     private val _lastWrapperResult = MutableStateFlow<WrapperBuildResult?>(null)
     val lastWrapperResult = _lastWrapperResult.asStateFlow()
 
+    private val _panvkTelemetry = MutableStateFlow(PanvkForgeEngine.inspectHardware(null))
+    val panvkTelemetry = _panvkTelemetry.asStateFlow()
+
+    private val _panvkCloudConfig = MutableStateFlow(PanvkForgePrefs.load(application.applicationContext))
+    val panvkCloudConfig = _panvkCloudConfig.asStateFlow()
+
+    private val _panvkCloudRuns = MutableStateFlow<List<PanvkCloudRun>>(emptyList())
+    val panvkCloudRuns = _panvkCloudRuns.asStateFlow()
+
+    private val _panvkOwnReleases = MutableStateFlow<List<PanvkReleasePackage>>(emptyList())
+    val panvkOwnReleases = _panvkOwnReleases.asStateFlow()
+
+    private val _panvkCommunityReleases = MutableStateFlow<List<PanvkReleasePackage>>(emptyList())
+    val panvkCommunityReleases = _panvkCommunityReleases.asStateFlow()
+
+    private val _lastImportedPanvk = MutableStateFlow<VulkanDriverPackage?>(null)
+    val lastImportedPanvk = _lastImportedPanvk.asStateFlow()
+
     private val _verification = MutableStateFlow<VulkanVerificationResult?>(null)
     val verification = _verification.asStateFlow()
 
@@ -175,6 +193,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         if (_stockVulkanProfile.value == null) {
             val stock = withContext(Dispatchers.IO) { StockVulkanInspector.inspect() }
             _stockVulkanProfile.value = stock
+            _panvkTelemetry.value = PanvkForgeEngine.inspectHardware(stock)
         }
     }
 
@@ -241,6 +260,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     fun inspectStockVulkan() = runTask {
         val profile = withContext(Dispatchers.IO) { StockVulkanInspector.inspect() }
         _stockVulkanProfile.value = profile
+        _panvkTelemetry.value = PanvkForgeEngine.inspectHardware(profile)
         if (profile.success) {
             val missingRec = WrapperCatalog.recommendedExtensionsFor(profile).size
             val msg = "Driver nativo analisado: ${profile.deviceName} · Vulkan ${profile.apiVersion} · ${profile.extensions.size} extensões ($missingRec sugestões prontas)."
@@ -268,6 +288,134 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         } finally {
             _progressText.value = null
         }
+    }
+
+    // ---------- PanVK Forge: Dedicated Mesa PanVK Compiler & Hub ----------
+
+    fun savePanvkCloudConfig(cfg: PanvkCloudConfig) {
+        val ctx = getApplication<Application>().applicationContext
+        PanvkForgePrefs.save(ctx, cfg)
+        _panvkCloudConfig.value = cfg
+        showInfo("Configuração do GitHub Actions salva (${cfg.repoFullName}).")
+    }
+
+    fun dispatchPanvkCloudBuild(cfg: PanvkCloudConfig, recipe: PanvkBuildRecipe) = runTask {
+        val ctx = getApplication<Application>().applicationContext
+        PanvkForgePrefs.save(ctx, cfg)
+        _panvkCloudConfig.value = cfg
+        try {
+            _progressText.value = "Disparando compilação Mesa PanVK (${recipe.sourcePreset}) no GitHub Actions..."
+            val msg = withContext(Dispatchers.IO) { PanvkForgeEngine.dispatchCloudBuild(cfg, recipe) }
+            recordLog("PanVK Forge (Cloud)", msg, false)
+            _feedback.value = UiFeedback(text = msg, isError = false)
+            delay(3500)
+            val (runs, ownRels) = withContext(Dispatchers.IO) { PanvkForgeEngine.fetchCloudRuns(cfg) }
+            _panvkCloudRuns.value = runs
+            _panvkOwnReleases.value = ownRels
+        } finally {
+            _progressText.value = null
+        }
+    }
+
+    fun refreshPanvkCloudRuns() = runTask {
+        val cfg = _panvkCloudConfig.value
+        val (runs, ownRels) = withContext(Dispatchers.IO) { PanvkForgeEngine.fetchCloudRuns(cfg) }
+        _panvkCloudRuns.value = runs
+        _panvkOwnReleases.value = ownRels
+        if (runs.isNotEmpty()) {
+            val latest = runs.first()
+            showInfo("Status mais recente: ${latest.displayTitle} (${latest.status}${if (latest.conclusion.isNotBlank()) " · ${latest.conclusion}" else ""})")
+        }
+    }
+
+    fun refreshPanvkCommunityHub() = runTask {
+        try {
+            _progressText.value = "Consultando últimas builds PanVK no GitHub..."
+            val gpu = _panvkTelemetry.value.gpuName
+            val tok = _panvkCloudConfig.value.githubToken
+            val list = withContext(Dispatchers.IO) { PanvkForgeEngine.fetchCommunityReleases(gpu, tok) }
+            _panvkCommunityReleases.value = list
+            val msg = if (list.isNotEmpty()) "${list.size} builds PanVK encontradas no Hub Comunitário."
+            else "Não foi possível consultar o GitHub agora (verifique sua conexão ou limite da API)."
+            recordLog("PanVK Hub", msg, list.isEmpty())
+            _feedback.value = UiFeedback(text = msg, isError = list.isEmpty())
+        } finally {
+            _progressText.value = null
+        }
+    }
+
+    fun downloadAndImportPanvkRelease(release: PanvkReleasePackage) = runTask {
+        val ctx = getApplication<Application>().applicationContext
+        try {
+            val tok = _panvkCloudConfig.value.githubToken
+            val imported = withContext(Dispatchers.IO) {
+                PanvkForgeEngine.downloadAndImportPanvkZip(ctx, release, driverStore, tok) { step ->
+                    _progressText.value = step
+                }
+            }
+            _drivers.value = driverStore.loadDrivers()
+            _lastImportedPanvk.value = imported
+            val msg = "PanVK '${imported.name}' baixado e importado (${imported.primaryLibName})! Pronto para testar ou injetar."
+            recordLog("Baixar PanVK (${release.tagName})", msg, false)
+            _feedback.value = UiFeedback(text = msg, isError = false)
+        } finally {
+            _progressText.value = null
+        }
+    }
+
+    fun savePanvkLocalScript(recipe: PanvkBuildRecipe) = runTask {
+        val ctx = getApplication<Application>().applicationContext
+        val path = withContext(Dispatchers.IO) { PanvkForgeEngine.saveScriptToDownloads(ctx, recipe) }
+        val msg = "Script PanVK salvo em $path!"
+        recordLog("Script PanVK Local", msg, false)
+        showInfo(msg)
+    }
+
+    fun copyPanvkLocalScript(recipe: PanvkBuildRecipe) {
+        val ctx = getApplication<Application>().applicationContext
+        val script = PanvkForgeEngine.generateLocalBuildScript(recipe)
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("build_panvk.sh", script))
+        showInfo("Script completo de compilação PanVK copiado para a área de transferência!")
+    }
+
+    fun applyPanvkRuntimeTuningToApps(tuning: PanvkRuntimeTuning) = runTask {
+        val envMap = tuning.toEnvMap()
+        val driversById = _drivers.value.associateBy { it.id }
+        var updatedCount = 0
+        val newRules = _rules.value.map { rule ->
+            val drv = driversById[rule.vulkanDriverId]
+            val isPanvk = drv != null && (
+                drv.name.contains("panvk", ignoreCase = true) ||
+                    drv.primaryLibName.contains("panfrost", ignoreCase = true) ||
+                    drv.name.contains("malisx", ignoreCase = true)
+                )
+            if (isPanvk) {
+                updatedCount++
+                val mergedEnv = rule.envVars.toMutableMap().apply {
+                    remove("PAN_I_WANT_A_BROKEN_VULKAN_DRIVER")
+                    remove("PAN_MESA_DEBUG")
+                    remove("MESA_VK_WSI_PRESENT_MODE")
+                    remove("MESA_SHADER_CACHE_DISABLE")
+                    putAll(envMap)
+                }
+                rule.copy(envVars = mergedEnv)
+            } else {
+                rule
+            }
+        }
+        if (updatedCount == 0) {
+            _feedback.value = UiFeedback(
+                text = "Nenhum app na aba Apps está usando driver PanVK ainda. Adicione um app com PanVK primeiro!",
+                isError = true
+            )
+            return@runTask
+        }
+        settingsStore.saveRules(newRules)
+        _rules.value = newRules
+        val msg = "Tuning PanVK aplicado em $updatedCount app(s) (${envMap.size} variável(is) Mesa)!"
+        recordLog("PanVK Runtime Tuning", msg, false)
+        showInfo(msg)
     }
 
     // ---------- Drivers (.zip) — Works 100% WITHOUT Root! ----------

@@ -1,0 +1,691 @@
+package dev.klee.driverinjector
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.system.Os
+import android.system.OsConstants
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+
+data class PanvkHardwareTelemetry(
+    val gpuName: String = "Desconhecida",
+    val isMaliGpu: Boolean = false,
+    val archFamily: String = "Não detectada",
+    val archVersion: String = "—",
+    val backendType: String = "—", // "CSF (kbase)" or "JM (kbase)"
+    val recommendedProfileId: String = "g720-v12-csf",
+    val devMaliPresent: Boolean = false,
+    val devMaliReadable: Boolean = false,
+    val pageSizeKb: Int = 4,
+    val androidSdk: Int = Build.VERSION.SDK_INT,
+    val socHardware: String = Build.HARDWARE.orEmpty()
+)
+
+data class PanvkSourceSpec(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val repoUrl: String,
+    val badge: String
+)
+
+data class PanvkProfileSpec(
+    val id: String,
+    val title: String,
+    val gpus: String,
+    val backend: String
+)
+
+data class PanvkBuildRecipe(
+    val buildName: String = "PanVK-KLEE-G720",
+    val sourcePreset: String = "jimvulkan", // "jimvulkan" | "zenithblue" | "upstream"
+    val customRepoUrl: String = "",
+    val gitRef: String = "",
+    val archProfile: String = "g720-v12-csf",
+    val buildType: String = "release", // "release" | "debugoptimized" | "minsize"
+    val androidApi: Int = 31,
+    val cpuTuning: String = "armv8.2-a+fp16+dotprod",
+    val enableLto: Boolean = false,
+    val align16k: Boolean = true,
+    val enableGralloc: Boolean = true,
+    val stripSymbols: Boolean = true,
+    val extraMesonArgs: String = "",
+    val customPatchUrl: String = "",
+    val publishRelease: Boolean = true
+)
+
+data class PanvkRuntimeTuning(
+    val allowExperimentalDriver: Boolean = true, // PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1
+    val debugFlags: Set<String> = emptySet(),    // nocrc, nofp16, sync, precompile, noafbc, gl3
+    val wsiPresentMode: String = "auto",         // auto | immediate | mailbox | fifo
+    val disableShaderCache: Boolean = false
+) {
+    fun toEnvMap(): Map<String, String> = linkedMapOf<String, String>().apply {
+        if (allowExperimentalDriver) put("PAN_I_WANT_A_BROKEN_VULKAN_DRIVER", "1")
+        if (debugFlags.isNotEmpty()) put("PAN_MESA_DEBUG", debugFlags.sorted().joinToString(","))
+        if (wsiPresentMode != "auto") put("MESA_VK_WSI_PRESENT_MODE", wsiPresentMode)
+        if (disableShaderCache) put("MESA_SHADER_CACHE_DISABLE", "true")
+    }
+}
+
+data class PanvkCloudConfig(
+    val repoFullName: String = "Leod3c11/KLEE-Driver-Injector",
+    val branch: String = "main",
+    val githubToken: String = ""
+)
+
+data class PanvkCloudStep(
+    val name: String,
+    val status: String,     // queued | in_progress | completed
+    val conclusion: String  // success | failure | skipped | ""
+)
+
+data class PanvkCloudRun(
+    val id: Long,
+    val displayTitle: String,
+    val status: String,
+    val conclusion: String,
+    val createdAt: String,
+    val htmlUrl: String,
+    val steps: List<PanvkCloudStep> = emptyList()
+)
+
+data class PanvkReleasePackage(
+    val repoFullName: String,
+    val repoLabel: String,
+    val tagName: String,
+    val releaseTitle: String,
+    val publishedAt: String,
+    val assetName: String,
+    val assetUrl: String,
+    val assetSizeBytes: Long,
+    val recommendedForDevice: Boolean = false,
+    val isFromOwnForge: Boolean = false
+)
+
+object PanvkForgeCatalog {
+
+    val SOURCES: List<PanvkSourceSpec> = listOf(
+        PanvkSourceSpec(
+            id = "jimvulkan",
+            title = "JimVulkan / mali-panvk",
+            subtitle = "Mesa 27.0-devel · Stock Android kbase + Gralloc AHB (compilação rápida e limpa)",
+            repoUrl = "https://github.com/JimVulkan/mali-panvk.git",
+            badge = "MESA 27"
+        ),
+        PanvkSourceSpec(
+            id = "zenithblue",
+            title = "zenithblue / panvk-kbase-android",
+            subtitle = "Mesa 26.3 Universal v6–v14 · Perfis dedicados (G720/G615/G610/G57/G52) + X11/Android WSI",
+            repoUrl = "https://github.com/zenithblue-oss/panvk-kbase-android.git",
+            badge = "UNIVERSAL"
+        ),
+        PanvkSourceSpec(
+            id = "upstream",
+            title = "Mesa Upstream / Fork Git Custom",
+            subtitle = "Compila direto do GitLab oficial do Mesa ou de qualquer fork Git + branch/commit",
+            repoUrl = "https://gitlab.freedesktop.org/mesa/mesa.git",
+            badge = "CUSTOM"
+        )
+    )
+
+    val PROFILES: List<PanvkProfileSpec> = listOf(
+        PanvkProfileSpec("g720-v12-csf", "5th Gen · v12–v14 CSF", "Mali-G720 / G620 / Immortalis-G720 / G925", "CSF (kbase)"),
+        PanvkProfileSpec("g615-v11-csf", "Valhall · v11 CSF", "Mali-G715 / G615 / Immortalis-G715", "CSF (kbase)"),
+        PanvkProfileSpec("g610-v10-csf", "Valhall · v10 CSF", "Mali-G710 / G610 / G510 / G310", "CSF (kbase)"),
+        PanvkProfileSpec("g57-v9-jm", "Valhall · v9 JM", "Mali-G78 / G77 / G68 / G57", "JM (kbase)"),
+        PanvkProfileSpec("g52-v7-jm", "Bifrost · v6–v7 JM", "Mali-G76 / G72 / G52 / G31", "JM (kbase)")
+    )
+
+    val DEBUG_FLAGS: List<Pair<String, String>> = listOf(
+        "nocrc" to "Desativa Transaction Elimination (corrige glitches visuais em 2D/3D)",
+        "nofp16" to "Força precisão FP32 nos shaders (corrige artefatos em jogos DXVK)",
+        "precompile" to "Pré-compila pipelines para reduzir stutter",
+        "noafbc" to "Desativa compressão AFBC (corrige telas pretas/listras em emuladores)",
+        "sync" to "Sincroniza cada job da GPU (debug de crashes/hangs)",
+        "gl3" to "Habilita extensões extras de compatibilidade OpenGL/Zink"
+    )
+
+    val COMMUNITY_REPOS: List<Triple<String, String, String>> = listOf(
+        Triple("wonderkast02/panvk-g720-kbase-csf", "PanVK G720 CSF", "g720"),
+        Triple("zenithblue-oss/panvk-kbase-android", "zenithblue Universal (v6–v14)", "universal"),
+        Triple("JimVulkan/mali-panvk", "JimVulkan Mesa 27", "universal"),
+        Triple("FristOneRR/FristOneRR-Panvk-Driver", "FristOneRR PanVK (Kraid/CSF)", "universal"),
+        Triple("bmdhacks/malisx2", "malisx2 (G615/G715/G620/G720)", "g720,g620,g715,g615")
+    )
+}
+
+object PanvkForgePrefs {
+    private const val PREF_NAME = "klee_panvk_forge_prefs"
+    private const val KEY_REPO = "gh_repo"
+    private const val KEY_BRANCH = "gh_branch"
+    private const val KEY_TOKEN = "gh_token"
+
+    fun load(context: Context): PanvkCloudConfig {
+        val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return PanvkCloudConfig(
+            repoFullName = sp.getString(KEY_REPO, "Leod3c11/KLEE-Driver-Injector").orEmpty().ifBlank { "Leod3c11/KLEE-Driver-Injector" },
+            branch = sp.getString(KEY_BRANCH, "main").orEmpty().ifBlank { "main" },
+            githubToken = sp.getString(KEY_TOKEN, "").orEmpty()
+        )
+    }
+
+    fun save(context: Context, cfg: PanvkCloudConfig) {
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_REPO, cfg.repoFullName.trim())
+            .putString(KEY_BRANCH, cfg.branch.trim().ifBlank { "main" })
+            .putString(KEY_TOKEN, cfg.githubToken.trim())
+            .apply()
+    }
+}
+
+object PanvkForgeEngine {
+
+    private const val WORKFLOW_FILE = "panvk-forge.yml"
+
+    fun inspectHardware(stockProfile: StockVulkanProfile?): PanvkHardwareTelemetry {
+        val gpu = stockProfile?.deviceName?.ifBlank { "GPU Desconhecida" } ?: "GPU Desconhecida"
+        val lower = gpu.lowercase()
+        val isMali = stockProfile?.vendorId == 0x13B5 ||
+            lower.contains("mali") ||
+            lower.contains("immortalis")
+
+        val (family, archVer, backend, recProfile) = when {
+            lower.contains("g925") || lower.contains("g725") || lower.contains("g720") || lower.contains("g620") ->
+                Quad("5th Gen (Immortalis/Mali)", "v12–v14", "CSF (kbase)", "g720-v12-csf")
+            lower.contains("g715") || lower.contains("g615") ->
+                Quad("Valhall 4ª Gen", "v11", "CSF (kbase)", "g615-v11-csf")
+            lower.contains("g710") || lower.contains("g610") || lower.contains("g510") || lower.contains("g310") ->
+                Quad("Valhall 3ª Gen", "v10", "CSF (kbase)", "g610-v10-csf")
+            lower.contains("g78") || lower.contains("g77") || lower.contains("g68") || lower.contains("g57") ->
+                Quad("Valhall 1ª/2ª Gen", "v9", "JM (kbase)", "g57-v9-jm")
+            lower.contains("g76") || lower.contains("g72") || lower.contains("g52") || lower.contains("g51") || lower.contains("g31") ->
+                Quad("Bifrost", "v6–v7", "JM (kbase)", "g52-v7-jm")
+            isMali -> Quad("ARM Mali Genérica", "v9–v12", "kbase", "g720-v12-csf")
+            else -> Quad("GPU Não-Mali (${stockProfile?.vendorLabel ?: "N/A"})", "N/A", "N/A", "g720-v12-csf")
+        }
+
+        val maliDev = File("/dev/mali0")
+        val pageBytes = runCatching { Os.sysconf(OsConstants._SC_PAGESIZE) }.getOrDefault(4096L)
+
+        return PanvkHardwareTelemetry(
+            gpuName = gpu,
+            isMaliGpu = isMali,
+            archFamily = family,
+            archVersion = archVer,
+            backendType = backend,
+            recommendedProfileId = recProfile,
+            devMaliPresent = maliDev.exists(),
+            devMaliReadable = maliDev.canRead(),
+            pageSizeKb = (pageBytes / 1024L).toInt().coerceAtLeast(4),
+            androidSdk = Build.VERSION.SDK_INT,
+            socHardware = Build.HARDWARE.orEmpty()
+        )
+    }
+
+    private data class Quad(val a: String, val b: String, val c: String, val d: String)
+
+    // =========================================================================
+    // 1. GitHub Actions Cloud Compiler (Real Mesa / PanVK C++ Compilation)
+    // =========================================================================
+
+    fun dispatchCloudBuild(cloud: PanvkCloudConfig, recipe: PanvkBuildRecipe): String {
+        val repo = cloud.repoFullName.trim().removePrefix("https://github.com/").trim('/')
+        if (!repo.contains("/")) error("Repositório GitHub inválido (use formato dono/repo).")
+        if (cloud.githubToken.isBlank()) {
+            error("Informe seu GitHub Token (PAT com permissão Actions: Write) para disparar a compilação na nuvem.")
+        }
+
+        val inputs = JSONObject().apply {
+            put("build_name", recipe.buildName.ifBlank { "PanVK-KLEE-Custom" })
+            put("source_preset", recipe.sourcePreset)
+            put("custom_repo_url", recipe.customRepoUrl.trim())
+            put("git_ref", recipe.gitRef.trim())
+            put("arch_profile", recipe.archProfile)
+            put("build_type", recipe.buildType)
+            put("android_api", recipe.androidApi.toString())
+            put("cpu_tuning", recipe.cpuTuning)
+            put("enable_lto", recipe.enableLto)
+            put("align_16k", recipe.align16k)
+            put("enable_gralloc", recipe.enableGralloc)
+            put("strip_symbols", recipe.stripSymbols)
+            put("extra_meson_args", recipe.extraMesonArgs.trim())
+            put("custom_patch_url", recipe.customPatchUrl.trim())
+            put("publish_release", recipe.publishRelease)
+        }
+        val body = JSONObject().apply {
+            put("ref", cloud.branch.ifBlank { "main" })
+            put("inputs", inputs)
+        }.toString()
+
+        val url = "https://api.github.com/repos/$repo/actions/workflows/$WORKFLOW_FILE/dispatches"
+        val (code, resp) = httpRequest("POST", url, cloud.githubToken, body)
+        if (code !in 200..299) {
+            val detail = runCatching { JSONObject(resp).optString("message", resp) }.getOrDefault(resp)
+            error("GitHub Actions retornou HTTP $code: $detail")
+        }
+        return "Compilação PanVK '${recipe.buildName}' disparada no GitHub Actions ($repo)!"
+    }
+
+    fun fetchCloudRuns(cloud: PanvkCloudConfig): Pair<List<PanvkCloudRun>, List<PanvkReleasePackage>> {
+        val repo = cloud.repoFullName.trim().removePrefix("https://github.com/").trim('/')
+        if (!repo.contains("/")) return emptyList<PanvkCloudRun>() to emptyList()
+
+        val runs = mutableListOf<PanvkCloudRun>()
+        val runsUrl = "https://api.github.com/repos/$repo/actions/workflows/$WORKFLOW_FILE/runs?per_page=5"
+        val (code, body) = httpRequest("GET", runsUrl, cloud.githubToken.ifBlank { null }, null)
+        if (code in 200..299) {
+            val arr = JSONObject(body).optJSONArray("workflow_runs") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val runId = obj.optLong("id", 0L)
+                val steps = if (i == 0 && runId > 0L) fetchRunSteps(repo, runId, cloud.githubToken.ifBlank { null }) else emptyList()
+                runs.add(
+                    PanvkCloudRun(
+                        id = runId,
+                        displayTitle = obj.optString("display_title", "PanVK Forge"),
+                        status = obj.optString("status", "unknown"),
+                        conclusion = obj.optString("conclusion", "").let { if (it == "null") "" else it },
+                        createdAt = obj.optString("created_at", "").replace("T", " ").removeSuffix("Z"),
+                        htmlUrl = obj.optString("html_url", ""),
+                        steps = steps
+                    )
+                )
+            }
+        }
+
+        // Also fetch compiled PanVK releases published by PanVK Forge (tag starts with "panvk-")
+        val ownReleases = mutableListOf<PanvkReleasePackage>()
+        val relUrl = "https://api.github.com/repos/$repo/releases?per_page=10"
+        val (rCode, rBody) = httpRequest("GET", relUrl, cloud.githubToken.ifBlank { null }, null)
+        if (rCode in 200..299) {
+            val arr = JSONArray(rBody)
+            for (i in 0 until arr.length()) {
+                val rel = arr.getJSONObject(i)
+                val tag = rel.optString("tag_name", "")
+                if (!tag.startsWith("panvk-", ignoreCase = true)) continue
+                val asset = pickBestAndroidZipAsset(rel.optJSONArray("assets")) ?: continue
+                ownReleases.add(
+                    PanvkReleasePackage(
+                        repoFullName = repo,
+                        repoLabel = "Sua Build (PanVK Forge)",
+                        tagName = tag,
+                        releaseTitle = rel.optString("name", tag).ifBlank { tag },
+                        publishedAt = rel.optString("published_at", "").take(10),
+                        assetName = asset.optString("name", ""),
+                        assetUrl = asset.optString("browser_download_url", ""),
+                        assetSizeBytes = asset.optLong("size", 0L),
+                        recommendedForDevice = true,
+                        isFromOwnForge = true
+                    )
+                )
+            }
+        }
+        return runs to ownReleases
+    }
+
+    private fun fetchRunSteps(repo: String, runId: Long, token: String?): List<PanvkCloudStep> {
+        val url = "https://api.github.com/repos/$repo/actions/runs/$runId/jobs?per_page=3"
+        val (code, body) = httpRequest("GET", url, token, null)
+        if (code !in 200..299) return emptyList()
+        val jobs = JSONObject(body).optJSONArray("jobs") ?: return emptyList()
+        if (jobs.length() == 0) return emptyList()
+        val stepsArr = jobs.getJSONObject(0).optJSONArray("steps") ?: return emptyList()
+        val out = mutableListOf<PanvkCloudStep>()
+        for (i in 0 until stepsArr.length()) {
+            val s = stepsArr.getJSONObject(i)
+            val name = s.optString("name", "")
+            if (name.startsWith("Post ") || name == "Set up job" || name == "Complete job") continue
+            out.add(
+                PanvkCloudStep(
+                    name = name,
+                    status = s.optString("status", ""),
+                    conclusion = s.optString("conclusion", "").let { if (it == "null") "" else it }
+                )
+            )
+        }
+        return out
+    }
+
+    // =========================================================================
+    // 2. Live Community PanVK Hub (1-Tap Download & Import — Zero Token Needed!)
+    // =========================================================================
+
+    fun fetchCommunityReleases(gpuName: String, token: String? = null): List<PanvkReleasePackage> {
+        val gpuLower = gpuName.lowercase()
+        val out = mutableListOf<PanvkReleasePackage>()
+        for ((repo, label, gpuHints) in PanvkForgeCatalog.COMMUNITY_REPOS) {
+            runCatching {
+                val url = "https://api.github.com/repos/$repo/releases?per_page=2"
+                val (code, body) = httpRequest("GET", url, token?.ifBlank { null }, null)
+                if (code !in 200..299) return@runCatching
+                val arr = JSONArray(body)
+                for (i in 0 until arr.length()) {
+                    val rel = arr.getJSONObject(i)
+                    val asset = pickBestAndroidZipAsset(rel.optJSONArray("assets")) ?: continue
+                    val tag = rel.optString("tag_name", "")
+                    val hints = gpuHints.split(",").map { it.trim().lowercase() }
+                    val matchesGpu = hints.any { h ->
+                        h == "universal" && (gpuLower.contains("mali") || gpuLower.contains("immortalis")) ||
+                            (h != "universal" && gpuLower.contains(h))
+                    }
+                    out.add(
+                        PanvkReleasePackage(
+                            repoFullName = repo,
+                            repoLabel = label,
+                            tagName = tag,
+                            releaseTitle = rel.optString("name", tag).ifBlank { tag },
+                            publishedAt = rel.optString("published_at", "").take(10),
+                            assetName = asset.optString("name", ""),
+                            assetUrl = asset.optString("browser_download_url", ""),
+                            assetSizeBytes = asset.optLong("size", 0L),
+                            recommendedForDevice = matchesGpu && i == 0
+                        )
+                    )
+                    break // latest valid release per repo
+                }
+            }
+        }
+        return out.sortedByDescending { it.recommendedForDevice }
+    }
+
+    private fun pickBestAndroidZipAsset(assets: JSONArray?): JSONObject? {
+        if (assets == null || assets.length() == 0) return null
+        val zips = mutableListOf<JSONObject>()
+        for (i in 0 until assets.length()) {
+            val a = assets.getJSONObject(i)
+            val name = a.optString("name", "").lowercase()
+            if (name.endsWith(".zip") && !name.contains("glibc") && !name.contains("wayland") && !name.contains("emulator")) {
+                zips.add(a)
+            }
+        }
+        if (zips.isEmpty()) return null
+        return zips.firstOrNull { it.optString("name", "").lowercase().contains("adrenotools") }
+            ?: zips.firstOrNull { it.optString("name", "").lowercase().endsWith(".adpkg.zip") }
+            ?: zips.first()
+    }
+
+    fun downloadAndImportPanvkZip(
+        context: Context,
+        pkg: PanvkReleasePackage,
+        driverStore: VulkanDriverStore,
+        authToken: String?,
+        onProgress: (String) -> Unit
+    ): VulkanDriverPackage {
+        val tempDir = File(context.cacheDir, "panvk_dl_${System.currentTimeMillis()}").apply { mkdirs() }
+        val outFile = File(tempDir, pkg.assetName.ifBlank { "panvk_driver.zip" })
+        try {
+            onProgress("Conectando ao GitHub (${pkg.assetName})...")
+            var currentUrl = pkg.assetUrl
+            var conn: HttpURLConnection
+            var redirects = 0
+            while (true) {
+                conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
+                    connectTimeout = 20_000
+                    readTimeout = 45_000
+                    setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.0")
+                    if (!authToken.isNullOrBlank() && currentUrl.contains("github.com")) {
+                        setRequestProperty("Authorization", "Bearer $authToken")
+                    }
+                }
+                val code = conn.responseCode
+                if (code in 301..308) {
+                    val loc = conn.getHeaderField("Location") ?: error("Redirecionamento inválido ao baixar ${pkg.assetName}")
+                    conn.disconnect()
+                    currentUrl = loc
+                    if (++redirects > 6) error("Muitos redirecionamentos ao baixar ${pkg.assetName}")
+                    continue
+                }
+                if (code !in 200..299) {
+                    conn.disconnect()
+                    error("Falha ao baixar ${pkg.assetName} (HTTP $code)")
+                }
+                break
+            }
+
+            val total = conn.contentLengthLong.takeIf { it > 0 } ?: pkg.assetSizeBytes
+            BufferedInputStream(conn.inputStream).use { input ->
+                FileOutputStream(outFile).use { output ->
+                    val buf = ByteArray(16 * 1024)
+                    var downloaded = 0L
+                    var lastPct = -1
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        output.write(buf, 0, n)
+                        downloaded += n
+                        if (total > 0) {
+                            val pct = ((downloaded * 100) / total).toInt().coerceIn(0, 100)
+                            if (pct != lastPct && pct % 5 == 0) {
+                                lastPct = pct
+                                onProgress("Baixando ${pkg.assetName}: $pct% (${downloaded / 1024} KB / ${total / 1024} KB)")
+                            }
+                        }
+                    }
+                }
+            }
+            conn.disconnect()
+
+            onProgress("Importando ${pkg.assetName} para o KLEE Driver Injector...")
+            return driverStore.importFromZip(Uri.fromFile(outFile))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    // =========================================================================
+    // 3. Local / Termux / Linux Custom Build Script Generator
+    // =========================================================================
+
+    fun generateLocalBuildScript(recipe: PanvkBuildRecipe): String {
+        val repoUrl = when {
+            recipe.customRepoUrl.isNotBlank() -> recipe.customRepoUrl.trim()
+            recipe.sourcePreset == "jimvulkan" -> "https://github.com/JimVulkan/mali-panvk.git"
+            recipe.sourcePreset == "zenithblue" -> "https://github.com/zenithblue-oss/panvk-kbase-android.git"
+            else -> "https://gitlab.freedesktop.org/mesa/mesa.git"
+        }
+        val safeName = recipe.buildName.ifBlank { "PanVK-KLEE-Custom" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val linkArgs = buildList {
+            add("'-static-libstdc++'")
+            if (recipe.align16k) add("'-Wl,-z,max-page-size=16384'")
+        }.joinToString(", ")
+        val ltoFlag = if (recipe.enableLto) "-Db_lto=true -Db_lto_mode=thin" else ""
+        val refClone = if (recipe.gitRef.isNotBlank()) "--branch '${recipe.gitRef.trim()}'" else ""
+
+        return buildString {
+            appendLine("#!/usr/bin/env bash")
+            appendLine("# ============================================================================")
+            appendLine("# KLEE PanVK Forge — Script de Compilação Real (Mesa PanVK ARM64 / Android)")
+            appendLine("# Build: ${recipe.buildName} | Fonte: ${recipe.sourcePreset} | Perfil: ${recipe.archProfile}")
+            appendLine("# Uso (Ubuntu 24.04 / WSL2 / Linux x86_64): bash build_panvk_${safeName}.sh")
+            appendLine("# ============================================================================")
+            appendLine("set -euo pipefail")
+            appendLine()
+            appendLine("WORKDIR=\"\${WORKDIR:-\$PWD/panvk_forge_${safeName}}\"")
+            appendLine("NDK_DIR=\"\${ANDROID_NDK_HOME:-\${ANDROID_NDK_ROOT:-}}\"")
+            appendLine("API=${recipe.androidApi}")
+            appendLine("mkdir -p \"\$WORKDIR\" && cd \"\$WORKDIR\"")
+            appendLine()
+            appendLine("# 1. Instalar dependências host (Ubuntu/Debian)")
+            appendLine("if command -v apt-get >/dev/null 2>&1; then")
+            appendLine("  sudo apt-get update && sudo apt-get install -y --no-install-recommends \\")
+            appendLine("    build-essential git curl unzip zip pkg-config meson ninja-build \\")
+            appendLine("    python3 python3-mako python3-yaml python3-packaging bison flex \\")
+            appendLine("    glslang-tools spirv-tools clang llvm-dev libclang-dev \\")
+            appendLine("    libclc-18-dev libllvmspirvlib-18-dev libelf-dev zlib1g-dev libexpat1-dev")
+            appendLine("fi")
+            appendLine()
+            appendLine("# 2. Baixar Android NDK r27c se ANDROID_NDK_HOME não estiver definido")
+            appendLine("if [ -z \"\$NDK_DIR\" ] || [ ! -d \"\$NDK_DIR\" ]; then")
+            appendLine("  echo '[PanVK Forge] Baixando Android NDK r27c...'")
+            appendLine("  curl -fL -o ndk.zip https://dl.google.com/android/repository/android-ndk-r27c-linux.zip")
+            appendLine("  unzip -q ndk.zip && rm -f ndk.zip")
+            appendLine("  NDK_DIR=\"\$WORKDIR/android-ndk-r27c\"")
+            appendLine("fi")
+            appendLine("BIN=\"\$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin\"")
+            appendLine()
+            appendLine("# 3. Clonar fonte PanVK")
+            appendLine("rm -rf src")
+            appendLine("git clone --depth 1 $refClone '$repoUrl' src")
+            appendLine("cd src")
+            if (recipe.customPatchUrl.isNotBlank()) {
+                appendLine("curl -fsSL '${recipe.customPatchUrl.trim()}' -o custom.patch && git apply custom.patch")
+            }
+            appendLine("SHA=\"\$(git rev-parse --short HEAD)\"")
+            appendLine()
+            if (recipe.sourcePreset == "zenithblue") {
+                appendLine("# 4. Pipeline zenithblue/panvk-kbase-android (perfil ${recipe.archProfile})")
+                appendLine("./scripts/fetch-mesa.sh")
+                appendLine("./scripts/apply-patches.sh --profile '${recipe.archProfile}' || ./scripts/apply-patches.sh")
+                appendLine("PANVK_KBASE_RELEASE='${recipe.buildName}' ANDROID_API=\$API ./scripts/build-android.sh --profile '${recipe.archProfile}' --api \$API --ndk \"\$NDK_DIR\"")
+                appendLine("SO_PATH=\"\$(find dist build -name 'libvulkan_panfrost.so' | head -n1)\"")
+            } else {
+                appendLine("# 4. Estágio 1 — Compilar ferramentas host (mesa_clc, vtn_bindgen2, panfrost_compile)")
+                appendLine("meson setup build-host -Dbuildtype=debugoptimized \\")
+                appendLine("  -Dmesa-clc=enabled -Dprecomp-compiler=enabled \\")
+                appendLine("  -Dvulkan-drivers=panfrost -Dgallium-drivers= -Dplatforms= -Dllvm=enabled \\")
+                appendLine("  -Dgles1=disabled -Dgles2=disabled -Degl=disabled -Dglx=disabled -Dgbm=disabled \\")
+                appendLine("  -Dtools= -Dvideo-codecs= -Dallow-fallback-for=libdrm --force-fallback-for=libdrm,expat,zlib \\")
+                appendLine("  -Dlibdrm:default_library=static")
+                appendLine("ninja -C build-host src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 src/panfrost/clc/panfrost_compile")
+                appendLine("mkdir -p build-host/bin")
+                appendLine("cp build-host/src/compiler/clc/mesa_clc build-host/src/compiler/spirv/vtn_bindgen2 build-host/src/panfrost/clc/panfrost_compile build-host/bin/")
+                appendLine("export PATH=\"\$PWD/build-host/bin:\$PATH\"")
+                appendLine()
+                appendLine("# 5. Estágio 2 — Cross-compile ARM64 Android (API \$API)")
+                appendLine("mkdir -p build-android build-android/pkgconfig-empty")
+                if (recipe.enableGralloc) {
+                    appendLine("GRALLOC_OPT=\"\"")
+                    appendLine("if [ -f android/gralloc/mkstubs.py ]; then")
+                    appendLine("  mkdir -p build-android/gralloc")
+                    appendLine("  cp -r android/gralloc/include android/gralloc/abi_override build-android/gralloc/")
+                    appendLine("  python3 android/gralloc/mkstubs.py \"\$BIN/aarch64-linux-android\${API}-clang\" build-android/gralloc/libs-a12")
+                    appendLine("  GRALLOC_OPT=\"-Dxclipse-gralloc-deps=\$PWD/build-android/gralloc\"")
+                    appendLine("fi")
+                } else {
+                    appendLine("GRALLOC_OPT=\"\"")
+                }
+                appendLine("cat > build-android/cross.ini <<EOF")
+                appendLine("[binaries]")
+                appendLine("c = '\$BIN/aarch64-linux-android\${API}-clang'")
+                appendLine("cpp = '\$BIN/aarch64-linux-android\${API}-clang++'")
+                appendLine("ar = '\$BIN/llvm-ar'")
+                appendLine("strip = '\$BIN/llvm-strip'")
+                appendLine("pkg-config = 'pkg-config'")
+                appendLine("[built-in options]")
+                appendLine("c_args = ['-march=${recipe.cpuTuning}']")
+                appendLine("cpp_args = ['-march=${recipe.cpuTuning}']")
+                appendLine("c_link_args = [$linkArgs]")
+                appendLine("cpp_link_args = [$linkArgs]")
+                appendLine("[properties]")
+                appendLine("pkg_config_libdir = ['\$PWD/build-android/pkgconfig-empty']")
+                appendLine("[host_machine]")
+                appendLine("system = 'android'")
+                appendLine("cpu_family = 'aarch64'")
+                appendLine("cpu = 'aarch64'")
+                appendLine("endian = 'little'")
+                appendLine("EOF")
+                appendLine()
+                appendLine("meson setup build-android --cross-file build-android/cross.ini \\")
+                appendLine("  -Dbuildtype=${recipe.buildType} -Db_ndebug=true \\")
+                appendLine("  -Dplatforms=android -Dplatform-sdk-version=\$API -Dandroid-stub=true -Dandroid-strict=false \\")
+                appendLine("  -Dandroid-libbacktrace=disabled -Dvulkan-drivers=panfrost -Dgallium-drivers= \\")
+                appendLine("  -Dvulkan-layers= -Dtools= -Dvideo-codecs= \$GRALLOC_OPT $ltoFlag \\")
+                appendLine("  -Dmesa-clc=system -Dprecomp-compiler=system -Dllvm=disabled -Dzstd=disabled \\")
+                appendLine("  -Dlmsensors=disabled -Dperfetto=false -Dglx=disabled -Dgbm=disabled \\")
+                appendLine("  -Degl=disabled -Dgles1=disabled -Dgles2=disabled \\")
+                appendLine("  -Dallow-fallback-for=libdrm,perfetto --force-fallback-for=expat,libdrm,zlib \\")
+                appendLine("  -Dlibdrm:default_library=static -Dexpat:default_library=static -Dzlib:default_library=static ${recipe.extraMesonArgs.trim()}")
+                appendLine("ninja -C build-android src/panfrost/vulkan/libvulkan_panfrost.so")
+                appendLine("SO_PATH=\"\$PWD/build-android/src/panfrost/vulkan/libvulkan_panfrost.so\"")
+            }
+            appendLine()
+            appendLine("# 6. Strip & Empacotar .adpkg.zip pronto para KLEE Driver Injector")
+            appendLine("mkdir -p \"\$WORKDIR/pkg\"")
+            appendLine("cp \"\$SO_PATH\" \"\$WORKDIR/pkg/libvulkan_panfrost.so\"")
+            if (recipe.stripSymbols) {
+                appendLine("\"\$BIN/llvm-strip\" --strip-unneeded \"\$WORKDIR/pkg/libvulkan_panfrost.so\"")
+            }
+            appendLine("cat > \"\$WORKDIR/pkg/meta.json\" <<EOF")
+            appendLine("{")
+            appendLine("  \"schemaVersion\": 1,")
+            appendLine("  \"name\": \"${recipe.buildName}\",")
+            appendLine("  \"description\": \"PanVK Forge (${recipe.sourcePreset} @ \$SHA · ${recipe.archProfile} · ${recipe.buildType})\",")
+            appendLine("  \"author\": \"KLEE PanVK Forge\",")
+            appendLine("  \"vendor\": \"Mesa PanVK\",")
+            appendLine("  \"driverVersion\": \"PanVK (\$SHA)\",")
+            appendLine("  \"minApi\": ${recipe.androidApi},")
+            appendLine("  \"libraryName\": \"libvulkan_panfrost.so\"")
+            appendLine("}")
+            appendLine("EOF")
+            appendLine("(cd \"\$WORKDIR/pkg\" && zip -9 -r \"\$WORKDIR/${safeName}.adpkg.zip\" .)")
+            appendLine("echo \"[OK] Driver PanVK pronto em: \$WORKDIR/${safeName}.adpkg.zip\"")
+        }
+    }
+
+    fun saveScriptToDownloads(context: Context, recipe: PanvkBuildRecipe): String {
+        val safeName = recipe.buildName.ifBlank { "PanVK_Custom" }.replace(Regex("[^A-Za-z0-9._-]"), "_").take(40)
+        val fileName = "build_panvk_${safeName}.sh"
+        val script = generateLocalBuildScript(recipe)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val relPath = "${Environment.DIRECTORY_DOWNLOADS}/KLEE-Driver-Injector/panvk-forge"
+            val resolver = context.contentResolver
+            runCatching {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "text/x-shellscript")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                }
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    resolver.openOutputStream(uri)?.use { it.write(script.toByteArray(Charsets.UTF_8)) }
+                    return "Download/KLEE-Driver-Injector/panvk-forge/$fileName"
+                }
+            }
+        }
+        val fallback = File(context.getExternalFilesDir("panvk_forge"), fileName)
+        fallback.parentFile?.mkdirs()
+        fallback.writeText(script)
+        return fallback.absolutePath
+    }
+
+    private fun httpRequest(method: String, urlStr: String, token: String?, jsonBody: String?): Pair<Int, String> {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 15_000
+            readTimeout = 20_000
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+            setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.0")
+            if (!token.isNullOrBlank()) {
+                setRequestProperty("Authorization", "Bearer $token")
+            }
+            if (jsonBody != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            }
+        }
+        try {
+            if (jsonBody != null) {
+                conn.outputStream.use { it.write(jsonBody.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            return code to text
+        } finally {
+            conn.disconnect()
+        }
+    }
+}

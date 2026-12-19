@@ -12,8 +12,8 @@ android {
         applicationId = "dev.klee.driverinjector"
         minSdk = 28
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.5.2"
+        versionCode = 13
+        versionName = "1.6.0"
 
         ndk {
             abiFilters += "arm64-v8a"

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.FolderZip
+import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,6 +38,7 @@ import dev.klee.driverinjector.ui.components.FeedbackBanner
 import dev.klee.driverinjector.ui.screens.AppsScreen
 import dev.klee.driverinjector.ui.screens.DriversScreen
 import dev.klee.driverinjector.ui.screens.LogsScreen
+import dev.klee.driverinjector.ui.screens.PanvkForgeScreen
 import dev.klee.driverinjector.ui.screens.WrapperLabScreen
 import dev.klee.driverinjector.ui.theme.DriverInjectorTheme
 import dev.klee.driverinjector.ui.theme.InjectorColors
@@ -92,6 +94,12 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
     val probeResult by vm.probeResult.collectAsState()
     val stockVulkanProfile by vm.stockVulkanProfile.collectAsState()
     val lastWrapperResult by vm.lastWrapperResult.collectAsState()
+    val panvkTelemetry by vm.panvkTelemetry.collectAsState()
+    val panvkCloudConfig by vm.panvkCloudConfig.collectAsState()
+    val panvkCloudRuns by vm.panvkCloudRuns.collectAsState()
+    val panvkOwnReleases by vm.panvkOwnReleases.collectAsState()
+    val panvkCommunityReleases by vm.panvkCommunityReleases.collectAsState()
+    val lastImportedPanvk by vm.lastImportedPanvk.collectAsState()
     val verification by vm.verification.collectAsState()
     val progressText by vm.progressText.collectAsState()
     val busy by vm.busy.collectAsState()
@@ -106,6 +114,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
         listOf(
             NavTab("APPS", "Apps", Icons.Rounded.Apps),
             NavTab("DRIVERS", "Drivers", Icons.Rounded.FolderZip),
+            NavTab("PANVK", "PanVK", Icons.Rounded.LocalFireDepartment),
             NavTab("WRAPPER", "Wrapper", Icons.Rounded.AutoAwesome),
             NavTab("LOGS", "Logs", Icons.Rounded.Terminal)
         )
@@ -113,6 +122,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
 
     val effectiveRoot = systemStatus.hasRoot && !forceNoRoot
     val ambientAccent = when {
+        currentTab == "PANVK" -> InjectorColors.Panvk
         currentTab == "WRAPPER" -> InjectorColors.Vulkan
         effectiveRoot -> InjectorColors.Success
         else -> InjectorColors.Vulkan
@@ -250,6 +260,25 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                                 onProbeDriver = vm::probeDriver,
                                 onDeleteDriver = vm::deleteDriver
                             )
+                            "PANVK" -> PanvkForgeScreen(
+                                telemetry = panvkTelemetry,
+                                cloudConfig = panvkCloudConfig,
+                                cloudRuns = panvkCloudRuns,
+                                ownForgeReleases = panvkOwnReleases,
+                                communityReleases = panvkCommunityReleases,
+                                lastImportedPanvk = lastImportedPanvk,
+                                progressText = progressText,
+                                busy = busy,
+                                onSaveCloudConfig = vm::savePanvkCloudConfig,
+                                onDispatchCloudBuild = vm::dispatchPanvkCloudBuild,
+                                onRefreshCloudRuns = vm::refreshPanvkCloudRuns,
+                                onRefreshCommunityHub = vm::refreshPanvkCommunityHub,
+                                onDownloadAndImportRelease = vm::downloadAndImportPanvkRelease,
+                                onSaveLocalScript = vm::savePanvkLocalScript,
+                                onCopyLocalScript = vm::copyPanvkLocalScript,
+                                onApplyRuntimeTuningToPanvkApps = vm::applyPanvkRuntimeTuningToApps,
+                                onProbeDriver = vm::probeDriver
+                            )
                             "WRAPPER" -> WrapperLabScreen(
                                 stockProfile = stockVulkanProfile,
                                 drivers = drivers,
@@ -310,12 +339,23 @@ private fun FloatingPillBottomBar(
         ) {
             tabs.forEach { tab ->
                 val selected = currentRoute == tab.route
-                val activeBrush = Brush.horizontalGradient(
-                    listOf(
-                        InjectorColors.Primary.copy(alpha = 0.22f),
-                        InjectorColors.Vulkan.copy(alpha = 0.22f)
+                val isPanvk = tab.route == "PANVK"
+                val accentColor = if (isPanvk) InjectorColors.Panvk else InjectorColors.Primary
+                val activeBrush = if (isPanvk) {
+                    Brush.horizontalGradient(
+                        listOf(
+                            InjectorColors.Panvk.copy(alpha = 0.25f),
+                            InjectorColors.Warning.copy(alpha = 0.22f)
+                        )
                     )
-                )
+                } else {
+                    Brush.horizontalGradient(
+                        listOf(
+                            InjectorColors.Primary.copy(alpha = 0.22f),
+                            InjectorColors.Vulkan.copy(alpha = 0.22f)
+                        )
+                    )
+                }
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -324,21 +364,21 @@ private fun FloatingPillBottomBar(
                             if (selected) {
                                 Modifier
                                     .background(activeBrush)
-                                    .border(1.dp, InjectorColors.Primary.copy(alpha = 0.42f), RoundedCornerShape(18.dp))
+                                    .border(1.dp, accentColor.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
                             } else {
                                 Modifier
                             }
                         )
                         .clickable { onSelect(tab.route) }
-                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                        .padding(vertical = 8.dp, horizontal = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Icon(
                         imageVector = tab.icon,
                         contentDescription = tab.label,
-                        tint = if (selected) InjectorColors.Primary else InjectorColors.TextMuted,
-                        modifier = Modifier.size(20.dp)
+                        tint = if (selected) accentColor else InjectorColors.TextMuted,
+                        modifier = Modifier.size(19.dp)
                     )
                     Text(
                         text = tab.label,

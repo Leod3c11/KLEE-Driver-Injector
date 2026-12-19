@@ -25,6 +25,8 @@ object InjectorColors {
     val Primary = Color(0xFF22D3EE)      // Vivid Cyan
     val Vulkan = Color(0xFFA78BFA)       // Electric Violet
     val VulkanDeep = Color(0xFF7C3AED)   // Deep Violet CTA
+    val Panvk = Color(0xFFFF7A2F)        // Panfrost Forge Ember Orange
+    val PanvkBright = Color(0xFFFFA959)  // Molten Amber Highlight
     val Angle = Color(0xFF38BDF8)        // Sky Blue
     val Success = Color(0xFF10B981)      // Emerald
     val SuccessBright = Color(0xFF34D399)
@@ -42,6 +44,10 @@ object InjectorColors {
 
     val VulkanGradient = Brush.horizontalGradient(
         colors = listOf(Color(0xFF7C3AED), Color(0xFF9333EA))
+    )
+
+    val PanvkGradient = Brush.horizontalGradient(
+        colors = listOf(Color(0xFFEA580C), Color(0xFFF97316), Color(0xFFF59E0B))
     )
 
     val SuccessGradient = Brush.horizontalGradient(

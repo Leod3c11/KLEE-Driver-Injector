@@ -1,0 +1,339 @@
+name: PanVK Forge (Mesa ARM64 Cloud Compiler)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_name:
+        description: 'Nome da build (ex: PanVK-KLEE-G720)'
+        required: true
+        default: 'PanVK-KLEE-Custom'
+        type: string
+      source_preset:
+        description: 'Fonte PanVK (jimvulkan | zenithblue | upstream)'
+        required: true
+        default: 'jimvulkan'
+        type: choice
+        options:
+          - jimvulkan
+          - zenithblue
+          - upstream
+      custom_repo_url:
+        description: 'URL Git customizada (usada se source_preset=upstream ou override)'
+        required: false
+        default: ''
+        type: string
+      git_ref:
+        description: 'Branch / Tag / Commit (vazio = padrão do repo)'
+        required: false
+        default: ''
+        type: string
+      arch_profile:
+        description: 'Perfil Mali (g720-v12-csf | g615-v11-csf | g610-v10-csf | g57-v9-jm | g52-v7-jm)'
+        required: true
+        default: 'g720-v12-csf'
+        type: string
+      build_type:
+        description: 'Meson buildtype (release | debugoptimized | minsize)'
+        required: true
+        default: 'release'
+        type: choice
+        options:
+          - release
+          - debugoptimized
+          - minsize
+      android_api:
+        description: 'Android API Level (29, 31, 33, 34)'
+        required: true
+        default: '31'
+        type: string
+      cpu_tuning:
+        description: 'CPU march ARM64 (armv8.2-a+fp16+dotprod | armv8.2-a | armv8-a)'
+        required: true
+        default: 'armv8.2-a+fp16+dotprod'
+        type: string
+      enable_lto:
+        description: 'Ativar ThinLTO (-Db_lto=true)'
+        required: false
+        default: false
+        type: boolean
+      align_16k:
+        description: 'Alinhamento ELF 16KB (-Wl,-z,max-page-size=16384)'
+        required: false
+        default: true
+        type: boolean
+      enable_gralloc:
+        description: 'Ativar backend Gralloc Android (AHB/libui)'
+        required: false
+        default: true
+        type: boolean
+      strip_symbols:
+        description: 'Remover símbolos de debug com llvm-strip'
+        required: false
+        default: true
+        type: boolean
+      extra_meson_args:
+        description: 'Flags extras do Meson (ex: -Db_ndebug=true)'
+        required: false
+        default: ''
+        type: string
+      custom_patch_url:
+        description: 'URL opcional de arquivo .patch/.diff para aplicar antes do build'
+        required: false
+        default: ''
+        type: string
+      publish_release:
+        description: 'Publicar pacote .adpkg.zip como GitHub Release para download 1-toque no app'
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  build-panvk:
+    name: "Compile PanVK (${{ inputs.source_preset }} · ${{ inputs.arch_profile }})"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Install Mesa & LLVM host compiler toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git curl wget unzip zip jq pkg-config \
+            meson ninja-build python3 python3-mako python3-yaml python3-packaging \
+            bison flex glslang-tools spirv-tools \
+            clang llvm-dev libclang-dev libclc-18-dev libllvmspirvlib-18-dev \
+            libelf-dev libzstd-dev zlib1g-dev libexpat1-dev
+          meson --version
+          ninja --version
+
+      - name: Setup Android NDK r27c
+        id: ndk
+        run: |
+          if [ -d "${ANDROID_NDK_LATEST_HOME:-}" ]; then
+            NDK_DIR="$ANDROID_NDK_LATEST_HOME"
+          elif [ -d "${ANDROID_NDK_ROOT:-}" ]; then
+            NDK_DIR="$ANDROID_NDK_ROOT"
+          elif [ -d "/usr/local/lib/android/sdk/ndk" ]; then
+            NDK_DIR="$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -n1)"
+          else
+            curl -fsSL -o /tmp/ndk.zip "https://dl.google.com/android/repository/android-ndk-r27c-linux.zip"
+            unzip -q /tmp/ndk.zip -d /tmp/ndk
+            NDK_DIR="/tmp/ndk/android-ndk-r27c"
+          fi
+          echo "NDK_DIR=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "Using NDK: $NDK_DIR"
+          ls -la "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android"*-clang | tail -n 5
+
+      - name: Clone PanVK source tree
+        run: |
+          mkdir -p "$RUNNER_TEMP/panvk-work"
+          cd "$RUNNER_TEMP/panvk-work"
+          SRC="${{ inputs.source_preset }}"
+          CUSTOM_URL="${{ inputs.custom_repo_url }}"
+          REF="${{ inputs.git_ref }}"
+
+          if [ "$SRC" = "jimvulkan" ]; then
+            REPO="${CUSTOM_URL:-https://github.com/JimVulkan/mali-panvk.git}"
+          elif [ "$SRC" = "zenithblue" ]; then
+            REPO="${CUSTOM_URL:-https://github.com/zenithblue-oss/panvk-kbase-android.git}"
+          else
+            REPO="${CUSTOM_URL:-https://gitlab.freedesktop.org/mesa/mesa.git}"
+          fi
+
+          echo "Cloning $REPO (ref=${REF:-default})..."
+          if [ -n "$REF" ]; then
+            git clone --depth 1 --branch "$REF" "$REPO" src || {
+              git clone "$REPO" src
+              git -C src checkout "$REF"
+            }
+          else
+            git clone --depth 1 "$REPO" src
+          fi
+
+          if [ -n "${{ inputs.custom_patch_url }}" ]; then
+            echo "Downloading custom patch: ${{ inputs.custom_patch_url }}"
+            curl -fsSL "${{ inputs.custom_patch_url }}" -o "$RUNNER_TEMP/custom.patch"
+            git -C src apply --stat "$RUNNER_TEMP/custom.patch" || true
+            git -C src apply "$RUNNER_TEMP/custom.patch"
+          fi
+
+          COMMIT_SHA="$(git -C src rev-parse --short HEAD)"
+          echo "SOURCE_REPO=$REPO" >> "$GITHUB_ENV"
+          echo "SOURCE_SHA=$COMMIT_SHA" >> "$GITHUB_ENV"
+
+      - name: Build host tools & cross-compile libvulkan_panfrost.so (ARM64)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/panvk-work/src"
+
+          SRC="${{ inputs.source_preset }}"
+          API="${{ inputs.android_api }}"
+          BUILD_TYPE="${{ inputs.build_type }}"
+          ARCH_PROFILE="${{ inputs.arch_profile }}"
+          CPU_TUNING="${{ inputs.cpu_tuning }}"
+          EXTRA_ARGS="${{ inputs.extra_meson_args }}"
+          BIN="$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+          C_EXTRA="-march=${CPU_TUNING}"
+          LINK_EXTRA="-static-libstdc++"
+          if [ "${{ inputs.align_16k }}" = "true" ]; then
+            LINK_EXTRA="${LINK_EXTRA} -Wl,-z,max-page-size=16384"
+          fi
+          LTO_ARGS=""
+          if [ "${{ inputs.enable_lto }}" = "true" ]; then
+            LTO_ARGS="-Db_lto=true -Db_lto_mode=thin"
+          fi
+
+          mkdir -p "$RUNNER_TEMP/out"
+
+          if [ "$SRC" = "zenithblue" ] && [ -x "./scripts/fetch-mesa.sh" ] && [ -x "./scripts/build-android.sh" ]; then
+            ./scripts/fetch-mesa.sh
+            if [ -x "./scripts/apply-patches.sh" ]; then
+              ./scripts/apply-patches.sh --profile "$ARCH_PROFILE" || ./scripts/apply-patches.sh
+            fi
+            PANVK_KBASE_RELEASE="${{ inputs.build_name }}" \
+            ANDROID_API="$API" \
+            ./scripts/build-android.sh --profile "$ARCH_PROFILE" --api "$API" --ndk "$NDK_DIR"
+            SO_PATH="$(find dist build -name 'libvulkan_panfrost.so' 2>/dev/null | head -n1)"
+            cp "$SO_PATH" "$RUNNER_TEMP/out/libvulkan_panfrost.so"
+          else
+            # Stage 1: Native host tools (mesa_clc, vtn_bindgen2, panfrost_compile)
+            meson setup build-host \
+              -Dbuildtype=debugoptimized \
+              -Dmesa-clc=enabled -Dprecomp-compiler=enabled \
+              -Dvulkan-drivers=panfrost -Dgallium-drivers= -Dplatforms= -Dllvm=enabled \
+              -Dgles1=disabled -Dgles2=disabled -Degl=disabled -Dglx=disabled -Dgbm=disabled \
+              -Dtools= -Dvideo-codecs= \
+              -Dallow-fallback-for=libdrm --force-fallback-for=libdrm,expat,zlib \
+              -Dlibdrm:default_library=static
+            ninja -C build-host src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 src/panfrost/clc/panfrost_compile
+            mkdir -p build-host/bin
+            cp build-host/src/compiler/clc/mesa_clc build-host/src/compiler/spirv/vtn_bindgen2 build-host/src/panfrost/clc/panfrost_compile build-host/bin/
+            export PATH="$PWD/build-host/bin:$PATH"
+
+            # Stage 2: Android ARM64 cross-compilation
+            mkdir -p build-android build-android/pkgconfig-empty
+            GRALLOC_OPT=""
+            if [ "${{ inputs.enable_gralloc }}" = "true" ] && [ -f "android/gralloc/mkstubs.py" ]; then
+              GRALLOC_DEPS="$PWD/build-android/gralloc"
+              mkdir -p "$GRALLOC_DEPS"
+              cp -r android/gralloc/include android/gralloc/abi_override "$GRALLOC_DEPS/"
+              python3 android/gralloc/mkstubs.py "$BIN/aarch64-linux-android${API}-clang" "$GRALLOC_DEPS/libs-a12"
+              GRALLOC_OPT="-Dxclipse-gralloc-deps=$GRALLOC_DEPS"
+            fi
+
+            cat > build-android/cross.ini <<EOF
+          [binaries]
+          c = '$BIN/aarch64-linux-android${API}-clang'
+          cpp = '$BIN/aarch64-linux-android${API}-clang++'
+          ar = '$BIN/llvm-ar'
+          strip = '$BIN/llvm-strip'
+          pkg-config = 'pkg-config'
+
+          [built-in options]
+          c_args = ['${C_EXTRA}']
+          cpp_args = ['${C_EXTRA}']
+          c_link_args = [$(printf "'%s'," $LINK_EXTRA | sed 's/,$//')]
+          cpp_link_args = [$(printf "'%s'," $LINK_EXTRA | sed 's/,$//')]
+
+          [properties]
+          pkg_config_libdir = ['$PWD/build-android/pkgconfig-empty']
+
+          [host_machine]
+          system = 'android'
+          cpu_family = 'aarch64'
+          cpu = 'aarch64'
+          endian = 'little'
+          EOF
+
+            meson setup build-android --cross-file build-android/cross.ini \
+              -Dbuildtype="$BUILD_TYPE" -Db_ndebug=true \
+              -Dplatforms=android -Dplatform-sdk-version="$API" -Dandroid-stub=true -Dandroid-strict=false \
+              -Dandroid-libbacktrace=disabled \
+              -Dvulkan-drivers=panfrost -Dgallium-drivers= -Dvulkan-layers= -Dtools= -Dvideo-codecs= \
+              $GRALLOC_OPT $LTO_ARGS \
+              -Dmesa-clc=system -Dprecomp-compiler=system \
+              -Dllvm=disabled -Dzstd=disabled -Dlmsensors=disabled -Dperfetto=false \
+              -Dglx=disabled -Dgbm=disabled -Degl=disabled -Dgles1=disabled -Dgles2=disabled \
+              -Dallow-fallback-for=libdrm,perfetto --force-fallback-for=expat,libdrm,zlib \
+              -Dlibdrm:default_library=static -Dexpat:default_library=static -Dzlib:default_library=static \
+              $EXTRA_ARGS
+
+            ninja -C build-android src/panfrost/vulkan/libvulkan_panfrost.so
+            cp build-android/src/panfrost/vulkan/libvulkan_panfrost.so "$RUNNER_TEMP/out/libvulkan_panfrost.so"
+          fi
+
+          if [ "${{ inputs.strip_symbols }}" = "true" ]; then
+            "$BIN/llvm-strip" --strip-unneeded "$RUNNER_TEMP/out/libvulkan_panfrost.so"
+          fi
+
+          ls -lh "$RUNNER_TEMP/out/libvulkan_panfrost.so"
+          "$BIN/llvm-readelf" -l "$RUNNER_TEMP/out/libvulkan_panfrost.so" | grep LOAD || true
+
+      - name: Package AdrenoTools .adpkg.zip
+        run: |
+          set -euo pipefail
+          PKG_DIR="$RUNNER_TEMP/pkg"
+          mkdir -p "$PKG_DIR"
+          cp "$RUNNER_TEMP/out/libvulkan_panfrost.so" "$PKG_DIR/libvulkan_panfrost.so"
+
+          SAFE_NAME="$(echo '${{ inputs.build_name }}' | tr -c 'A-Za-z0-9._-' '_' | cut -c1-48)"
+          BUILD_STAMP="$(date -u +%Y%m%d-%H%M)"
+          ZIP_NAME="${SAFE_NAME}-${BUILD_STAMP}.adpkg.zip"
+          TAG_NAME="panvk-${SAFE_NAME}-${BUILD_STAMP}"
+
+          cat > "$PKG_DIR/meta.json" <<EOF
+          {
+            "schemaVersion": 1,
+            "name": "${{ inputs.build_name }}",
+            "description": "Compiled by KLEE PanVK Forge (${{ inputs.source_preset }} @ ${SOURCE_SHA}) · ${{ inputs.arch_profile }} · API ${{ inputs.android_api }} · ${{ inputs.build_type }}",
+            "author": "KLEE PanVK Forge",
+            "packageVersion": "1",
+            "vendor": "Mesa PanVK",
+            "driverVersion": "PanVK (${SOURCE_SHA})",
+            "minApi": ${{ inputs.android_api }},
+            "libraryName": "libvulkan_panfrost.so"
+          }
+          EOF
+
+          cat > "$PKG_DIR/BUILD_INFO.txt" <<EOF
+          Build Name: ${{ inputs.build_name }}
+          Source: ${SOURCE_REPO} (${SOURCE_SHA})
+          Profile: ${{ inputs.arch_profile }}
+          Build Type: ${{ inputs.build_type }}
+          Android API: ${{ inputs.android_api }}
+          CPU Tuning: ${{ inputs.cpu_tuning }}
+          ThinLTO: ${{ inputs.enable_lto }}
+          16KB Page Alignment: ${{ inputs.align_16k }}
+          Gralloc Backend: ${{ inputs.enable_gralloc }}
+          Stripped: ${{ inputs.strip_symbols }}
+          Extra Meson Args: ${{ inputs.extra_meson_args }}
+          Built UTC: $(date -u +"%Y-%m-%d %H:%M:%S UTC")
+          EOF
+
+          (cd "$PKG_DIR" && sha256sum libvulkan_panfrost.so > SHA256SUMS && zip -9 -r "$RUNNER_TEMP/$ZIP_NAME" .)
+          echo "ZIP_NAME=$ZIP_NAME" >> "$GITHUB_ENV"
+          echo "TAG_NAME=$TAG_NAME" >> "$GITHUB_ENV"
+          ls -lh "$RUNNER_TEMP/$ZIP_NAME"
+
+      - name: Upload PanVK Driver Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ZIP_NAME }}
+          path: ${{ runner.temp }}/${{ env.ZIP_NAME }}
+          retention-days: 30
+
+      - name: Publish PanVK Release for 1-Tap In-App Download
+        if: ${{ inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG_NAME" "$RUNNER_TEMP/$ZIP_NAME" \
+            --title "PanVK Forge: ${{ inputs.build_name }} ($SOURCE_SHA)" \
+            --notes "Compilado automaticamente pelo **KLEE PanVK Forge** (${{ inputs.source_preset }} @ \`$SOURCE_SHA\`) · Perfil: \`${{ inputs.arch_profile }}\` · API ${{ inputs.android_api }} · \`${{ inputs.build_type }}\` · 16KB=${{ inputs.align_16k }} · ThinLTO=${{ inputs.enable_lto }}" \
+            --prerelease
