@@ -103,6 +103,9 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     private val _lastImportedPanvk = MutableStateFlow<VulkanDriverPackage?>(null)
     val lastImportedPanvk = _lastImportedPanvk.asStateFlow()
 
+    private val embeddedTerminal = PanvkEmbeddedTerminal(application.applicationContext, viewModelScope)
+    val terminalState = embeddedTerminal.state
+
     private val _verification = MutableStateFlow<VulkanVerificationResult?>(null)
     val verification = _verification.asStateFlow()
 
@@ -126,6 +129,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
 
     override fun onCleared() {
         super.onCleared()
+        embeddedTerminal.stopActiveProcess()
         _externalPreview.value?.stageDir?.deleteRecursively()
     }
 
@@ -187,6 +191,7 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         val ctx = getApplication<Application>().applicationContext
         val status = withContext(Dispatchers.IO) { DriverInjectorEngine.inspectSystem(shell) }
         _systemStatus.value = status
+        embeddedTerminal.syncEnvironmentHints(status.hasRoot)
         _drivers.value = driverStore.loadDrivers()
         refreshPatchedStatesInternal(ctx)
         detectGraphicsApisForRulesInternal(ctx)
@@ -416,6 +421,57 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         val msg = "Tuning PanVK aplicado em $updatedCount app(s) (${envMap.size} variável(is) Mesa)!"
         recordLog("PanVK Runtime Tuning", msg, false)
         showInfo(msg)
+    }
+
+    // ---------- PanVK Forge Embedded Terminal Actions ----------
+
+    fun setTerminalUseRoot(useRoot: Boolean) {
+        embeddedTerminal.setUseRootShell(useRoot)
+    }
+
+    fun runTerminalCommand(command: String) {
+        embeddedTerminal.runInteractiveCommand(command)
+    }
+
+    fun runTerminalAudit() {
+        embeddedTerminal.runEnvironmentAudit()
+    }
+
+    fun runTerminalInstallNdk() {
+        embeddedTerminal.runInstallArm64Ndk()
+    }
+
+    fun runTerminalBuildPanvk(recipe: PanvkBuildRecipe) {
+        embeddedTerminal.runPanvkBuildRecipe(recipe) { zipFile ->
+            importZipFileFromTerminal(zipFile.absolutePath)
+        }
+    }
+
+    fun stopTerminalProcess() {
+        embeddedTerminal.stopActiveProcess()
+        showInfo("Processo interrompido (Ctrl+C).")
+    }
+
+    fun clearTerminal() {
+        embeddedTerminal.clear()
+    }
+
+    fun copyTerminalOutput() {
+        val ctx = getApplication<Application>().applicationContext
+        val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("klee_panvk_terminal.log", embeddedTerminal.exportText()))
+        showInfo("Saída do terminal copiada para a área de transferência!")
+    }
+
+    fun importZipFileFromTerminal(zipPath: String) = runTask {
+        val f = File(zipPath)
+        if (!f.isFile) error("Arquivo .zip não encontrado: $zipPath")
+        val imported = withContext(Dispatchers.IO) { driverStore.importFromZip(Uri.fromFile(f)) }
+        _drivers.value = driverStore.loadDrivers()
+        _lastImportedPanvk.value = imported
+        val msg = "PanVK compilado localmente '${imported.name}' importado (${imported.primaryLibName})!"
+        recordLog("Importar Build Local", msg, false)
+        _feedback.value = UiFeedback(text = msg, isError = false)
     }
 
     // ---------- Drivers (.zip) — Works 100% WITHOUT Root! ----------

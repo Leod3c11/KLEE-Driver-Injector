@@ -100,6 +100,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
     val panvkOwnReleases by vm.panvkOwnReleases.collectAsState()
     val panvkCommunityReleases by vm.panvkCommunityReleases.collectAsState()
     val lastImportedPanvk by vm.lastImportedPanvk.collectAsState()
+    val terminalState by vm.terminalState.collectAsState()
     val verification by vm.verification.collectAsState()
     val progressText by vm.progressText.collectAsState()
     val busy by vm.busy.collectAsState()
@@ -262,11 +263,13 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                             )
                             "PANVK" -> PanvkForgeScreen(
                                 telemetry = panvkTelemetry,
+                                hasRoot = systemStatus.hasRoot,
                                 cloudConfig = panvkCloudConfig,
                                 cloudRuns = panvkCloudRuns,
                                 ownForgeReleases = panvkOwnReleases,
                                 communityReleases = panvkCommunityReleases,
                                 lastImportedPanvk = lastImportedPanvk,
+                                terminalState = terminalState,
                                 progressText = progressText,
                                 busy = busy,
                                 onSaveCloudConfig = vm::savePanvkCloudConfig,
@@ -277,7 +280,16 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                                 onSaveLocalScript = vm::savePanvkLocalScript,
                                 onCopyLocalScript = vm::copyPanvkLocalScript,
                                 onApplyRuntimeTuningToPanvkApps = vm::applyPanvkRuntimeTuningToApps,
-                                onProbeDriver = vm::probeDriver
+                                onProbeDriver = vm::probeDriver,
+                                onSetTerminalUseRoot = vm::setTerminalUseRoot,
+                                onRunTerminalCommand = vm::runTerminalCommand,
+                                onRunTerminalAudit = vm::runTerminalAudit,
+                                onRunTerminalInstallNdk = vm::runTerminalInstallNdk,
+                                onRunTerminalBuildPanvk = vm::runTerminalBuildPanvk,
+                                onStopTerminalProcess = vm::stopTerminalProcess,
+                                onClearTerminal = vm::clearTerminal,
+                                onCopyTerminalOutput = vm::copyTerminalOutput,
+                                onImportBuiltZip = vm::importZipFileFromTerminal
                             )
                             "WRAPPER" -> WrapperLabScreen(
                                 stockProfile = stockVulkanProfile,

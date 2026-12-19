@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -17,6 +19,8 @@ import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -25,10 +29,14 @@ import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.OpenInBrowser
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Science
+import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -41,10 +49,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.klee.driverinjector.EmbeddedTerminalState
 import dev.klee.driverinjector.PanvkBuildRecipe
 import dev.klee.driverinjector.PanvkCloudConfig
 import dev.klee.driverinjector.PanvkCloudRun
@@ -53,6 +63,7 @@ import dev.klee.driverinjector.PanvkForgeEngine
 import dev.klee.driverinjector.PanvkHardwareTelemetry
 import dev.klee.driverinjector.PanvkReleasePackage
 import dev.klee.driverinjector.PanvkRuntimeTuning
+import dev.klee.driverinjector.TerminalLineKind
 import dev.klee.driverinjector.VulkanDriverPackage
 import dev.klee.driverinjector.ui.components.GradientActionButton
 import dev.klee.driverinjector.ui.components.HeroStatTile
@@ -66,11 +77,13 @@ import java.util.Locale
 @Composable
 fun PanvkForgeScreen(
     telemetry: PanvkHardwareTelemetry,
+    hasRoot: Boolean,
     cloudConfig: PanvkCloudConfig,
     cloudRuns: List<PanvkCloudRun>,
     ownForgeReleases: List<PanvkReleasePackage>,
     communityReleases: List<PanvkReleasePackage>,
     lastImportedPanvk: VulkanDriverPackage?,
+    terminalState: EmbeddedTerminalState,
     progressText: String?,
     busy: Boolean,
     onSaveCloudConfig: (PanvkCloudConfig) -> Unit,
@@ -81,7 +94,16 @@ fun PanvkForgeScreen(
     onSaveLocalScript: (PanvkBuildRecipe) -> Unit,
     onCopyLocalScript: (PanvkBuildRecipe) -> Unit,
     onApplyRuntimeTuningToPanvkApps: (PanvkRuntimeTuning) -> Unit,
-    onProbeDriver: (VulkanDriverPackage) -> Unit
+    onProbeDriver: (VulkanDriverPackage) -> Unit,
+    onSetTerminalUseRoot: (Boolean) -> Unit,
+    onRunTerminalCommand: (String) -> Unit,
+    onRunTerminalAudit: () -> Unit,
+    onRunTerminalInstallNdk: () -> Unit,
+    onRunTerminalBuildPanvk: (PanvkBuildRecipe) -> Unit,
+    onStopTerminalProcess: () -> Unit,
+    onClearTerminal: () -> Unit,
+    onCopyTerminalOutput: () -> Unit,
+    onImportBuiltZip: (String) -> Unit
 ) {
     val context = LocalContext.current
 
@@ -303,8 +325,8 @@ fun PanvkForgeScreen(
                 modifier = Modifier.weight(1f)
             )
             ForgeModeTab(
-                label = "Script Local",
-                icon = Icons.Rounded.Code,
+                label = "Terminal Local",
+                icon = Icons.Rounded.Terminal,
                 selected = activeMode == "LOCAL",
                 onClick = { activeMode = "LOCAL" },
                 modifier = Modifier.weight(1f)
@@ -809,58 +831,339 @@ fun PanvkForgeScreen(
         }
 
         // =========================================================================
-        // MODE 3: LOCAL / LINUX / TERMUX SCRIPT GENERATOR
+        // MODE 3: EMBEDDED INTERACTIVE TERMINAL (100% INSIDE KLEE DRIVER INJECTOR)
         // =========================================================================
         if (activeMode == "LOCAL") {
+            var cmdInput by remember { mutableStateOf("") }
+            var showScriptPreview by remember { mutableStateOf(false) }
+            val termScroll = rememberScrollState()
             val generatedScript = remember(currentRecipe) { PanvkForgeEngine.generateLocalBuildScript(currentRecipe) }
+
+            LaunchedEffect(terminalState.lines.size) {
+                termScroll.animateScrollTo(termScroll.maxValue)
+            }
+
             InjectorCard(
                 modifier = Modifier.fillMaxWidth(),
-                accentBorder = InjectorColors.Primary.copy(alpha = 0.5f)
+                accentBorder = (if (terminalState.running) InjectorColors.Panvk else InjectorColors.Primary).copy(alpha = 0.6f),
+                accentGlow = if (terminalState.running) InjectorColors.Panvk else InjectorColors.Primary
             ) {
-                Text("Script Completo de Compilação Local (Linux / WSL2)", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "Instala dependências, baixa NDK r27c, compila host tools (mesa_clc / panfrost_compile), faz cross-compile ARM64 16KB e empacota o .adpkg.zip automaticamente.",
-                    color = InjectorColors.TextSecondary,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 140.dp, max = 240.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(InjectorColors.ConsoleBg)
-                        .border(1.dp, InjectorColors.BorderSubtle, RoundedCornerShape(10.dp))
-                        .verticalScroll(rememberScrollState())
-                        .padding(10.dp)
-                ) {
-                    Text(
-                        generatedScript,
-                        color = InjectorColors.SuccessBright,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace)
-                    )
-                }
+                // Terminal Header & Status
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Terminal, contentDescription = null, tint = InjectorColors.Panvk, modifier = Modifier.size(19.dp))
+                        Column {
+                            Text("Terminal Integrado ARM64", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                if (terminalState.running) "Executando: ${terminalState.activeLabel}"
+                                else "Exclusivo no app · ${if (terminalState.useRootShell) "Root (su)" else "Sandbox (/system/bin/sh)"}",
+                                color = InjectorColors.TextMuted,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val (pillTxt, pillCol) = when {
+                            terminalState.running -> "RODANDO" to InjectorColors.Panvk
+                            terminalState.lastExitCode == 0 -> "OK (0)" to InjectorColors.Success
+                            terminalState.lastExitCode != null -> "EXIT ${terminalState.lastExitCode}" to InjectorColors.Danger
+                            else -> "PRONTO" to InjectorColors.Primary
+                        }
+                        StatusPill(pillTxt, pillCol, leadingDot = true)
+                        IconButton(onClick = onCopyTerminalOutput, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copiar log", tint = InjectorColors.TextSecondary, modifier = Modifier.size(16.dp))
+                        }
+                        IconButton(onClick = onClearTerminal, enabled = !terminalState.running, modifier = Modifier.size(30.dp)) {
+                            Icon(Icons.Rounded.DeleteSweep, contentDescription = "Limpar", tint = InjectorColors.TextSecondary, modifier = Modifier.size(17.dp))
+                        }
+                    }
+                }
+
+                // Environment Chips (Root vs Sandbox, NDK ARM64, Toolchain)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (hasRoot) {
+                        FilterChip(
+                            selected = terminalState.useRootShell,
+                            onClick = { onSetTerminalUseRoot(true) },
+                            enabled = !terminalState.running,
+                            label = { Text("Root + Toolchain", style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                    FilterChip(
+                        selected = !terminalState.useRootShell,
+                        onClick = { onSetTerminalUseRoot(false) },
+                        enabled = !terminalState.running,
+                        label = { Text("Sandbox App", style = MaterialTheme.typography.labelSmall) }
+                    )
+                    StatusPill(
+                        if (terminalState.ndkArm64Detected) "NDK ARM64 ✓" else "NDK Ausente",
+                        if (terminalState.ndkArm64Detected) InjectorColors.Success else InjectorColors.Warning
+                    )
+                    if (terminalState.termuxToolchainDetected) {
+                        StatusPill("Toolchain ARM64 ✓", InjectorColors.Primary)
+                    }
+                }
+
+                // Primary Terminal Build CTA or Stop (Ctrl+C)
+                if (terminalState.running) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.5.dp, color = InjectorColors.Panvk)
+                        Button(
+                            onClick = onStopTerminalProcess,
+                            colors = ButtonDefaults.buttonColors(containerColor = InjectorColors.Danger, contentColor = Color.White),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f).height(42.dp)
+                        ) {
+                            Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Parar Processo (Ctrl+C)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                } else {
                     GradientActionButton(
-                        text = "Salvar .sh em Downloads",
-                        icon = Icons.Rounded.Save,
+                        text = "Compilar PanVK Aqui no Terminal",
+                        icon = Icons.Rounded.PlayArrow,
                         brush = InjectorColors.PanvkGradient,
                         contentColor = Color.White,
                         enabled = !busy,
-                        onClick = { onSaveLocalScript(currentRecipe) },
-                        modifier = Modifier.weight(1.2f)
+                        onClick = { onRunTerminalBuildPanvk(currentRecipe) },
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedButton(
-                        onClick = { onCopyLocalScript(currentRecipe) },
-                        enabled = !busy,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(0.8f).height(44.dp)
+                }
+
+                // Setup & Quick Shell Action Chips
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilledTonalButton(
+                        onClick = onRunTerminalAudit,
+                        enabled = !terminalState.running,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = InjectorColors.Primary.copy(alpha = 0.16f),
+                            contentColor = InjectorColors.Primary
+                        )
                     ) {
-                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("Copiar", style = MaterialTheme.typography.labelMedium)
+                        Text("Checar Ambiente", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                    }
+                    FilledTonalButton(
+                        onClick = onRunTerminalInstallNdk,
+                        enabled = !terminalState.running,
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = InjectorColors.Panvk.copy(alpha = 0.18f),
+                            contentColor = InjectorColors.PanvkBright
+                        )
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Baixar NDK r30 ARM64", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                    }
+                    listOf("ls -la", "clang --version", "meson --version", "git --version", "df -h .", "ls -l /dev/mali0").forEach { quickCmd ->
+                        AssistChip(
+                            onClick = { onRunTerminalCommand(quickCmd) },
+                            enabled = !terminalState.running,
+                            label = {
+                                Text(quickCmd, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace))
+                            }
+                        )
+                    }
+                }
+
+                // Live OLED Colorized Terminal Viewport
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(300.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF03060C))
+                        .border(1.dp, InjectorColors.Border, RoundedCornerShape(12.dp))
+                        .verticalScroll(termScroll)
+                        .padding(10.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        terminalState.lines.forEach { line ->
+                            val lineColor = when (line.kind) {
+                                TerminalLineKind.COMMAND -> InjectorColors.Primary
+                                TerminalLineKind.HEADER -> InjectorColors.PanvkBright
+                                TerminalLineKind.SUCCESS -> InjectorColors.SuccessBright
+                                TerminalLineKind.ERROR -> InjectorColors.Danger
+                                TerminalLineKind.WARNING -> InjectorColors.Warning
+                                TerminalLineKind.NORMAL -> InjectorColors.TextSecondary
+                            }
+                            Text(
+                                text = line.text,
+                                color = lineColor,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = if (line.kind == TerminalLineKind.COMMAND || line.kind == TerminalLineKind.HEADER) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // Interactive Shell Command Prompt ($ ...)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = cmdInput,
+                        onValueChange = { cmdInput = it },
+                        placeholder = { Text("$ digite um comando shell (ex: ls, git, meson)...", style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace)) },
+                        singleLine = true,
+                        enabled = !terminalState.running,
+                        shape = RoundedCornerShape(11.dp),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                        keyboardActions = KeyboardActions(
+                            onSend = {
+                                if (cmdInput.isNotBlank() && !terminalState.running) {
+                                    onRunTerminalCommand(cmdInput)
+                                    cmdInput = ""
+                                }
+                            }
+                        ),
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            if (cmdInput.isNotBlank()) {
+                                onRunTerminalCommand(cmdInput)
+                                cmdInput = ""
+                            }
+                        },
+                        enabled = !terminalState.running && cmdInput.isNotBlank(),
+                        shape = RoundedCornerShape(11.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = InjectorColors.Panvk.copy(alpha = 0.22f),
+                            contentColor = InjectorColors.PanvkBright
+                        ),
+                        modifier = Modifier.height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Send, contentDescription = "Executar", modifier = Modifier.size(18.dp))
+                    }
+                }
+
+                // Auto-detected compiled .adpkg.zip ready to import!
+                if (!terminalState.detectedZipPath.isNullOrBlank()) {
+                    val zipPath = terminalState.detectedZipPath
+                    val zipName = zipPath.substringAfterLast('/')
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(InjectorColors.Success.copy(alpha = 0.14f))
+                            .border(1.dp, InjectorColors.Success.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Driver PanVK Compilado Detectado!", color = InjectorColors.SuccessBright, style = MaterialTheme.typography.labelLarge)
+                            Text(zipName, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        FilledTonalButton(
+                            onClick = { onImportBuiltZip(zipPath) },
+                            enabled = !busy,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = InjectorColors.Success,
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text("Importar", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                // Collapsible Script Preview & Export
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(InjectorColors.Surface)
+                        .clickable { showScriptPreview = !showScriptPreview }
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.Code, contentDescription = null, tint = InjectorColors.Primary, modifier = Modifier.size(16.dp))
+                        Text("Ver / Exportar Script build_panvk.sh", color = InjectorColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+                    }
+                    Icon(
+                        if (showScriptPreview) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = InjectorColors.Primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                if (showScriptPreview) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 120.dp, max = 200.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(InjectorColors.ConsoleBg)
+                            .border(1.dp, InjectorColors.BorderSubtle, RoundedCornerShape(10.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(10.dp)
+                    ) {
+                        Text(
+                            generatedScript,
+                            color = InjectorColors.SuccessBright,
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onSaveLocalScript(currentRecipe) },
+                            enabled = !busy,
+                            shape = RoundedCornerShape(11.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Salvar .sh", style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
+                            onClick = { onCopyLocalScript(currentRecipe) },
+                            enabled = !busy,
+                            shape = RoundedCornerShape(11.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(Modifier.width(5.dp))
+                            Text("Copiar .sh", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
