@@ -158,8 +158,15 @@ class InjectorSettingsStore(context: Context) {
         prefs.edit().putString(KEY_RULES, arr.toString()).apply()
     }
 
+    fun loadLanguageCode(): String = prefs.getString(KEY_LANGUAGE_CODE, "auto") ?: "auto"
+
+    fun saveLanguageCode(code: String) {
+        prefs.edit().putString(KEY_LANGUAGE_CODE, code).apply()
+    }
+
     companion object {
         private const val KEY_RULES = "app_driver_rules_json"
         private const val KEY_FORCE_NO_ROOT = "force_no_root_mode"
+        private const val KEY_LANGUAGE_CODE = "app_language_code"
     }
 }

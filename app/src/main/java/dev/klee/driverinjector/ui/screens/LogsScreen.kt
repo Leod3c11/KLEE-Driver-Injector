@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import dev.klee.driverinjector.ActionLogEntry
 import dev.klee.driverinjector.VulkanVerificationResult
+import dev.klee.driverinjector.i18n.LocalAppStrings
 import dev.klee.driverinjector.ui.components.GradientActionButton
 import dev.klee.driverinjector.ui.components.InjectorCard
 import dev.klee.driverinjector.ui.components.SectionHeader
@@ -42,6 +43,7 @@ fun LogsScreen(
     onClearLogs: () -> Unit
 ) {
     val context = LocalContext.current
+    val s = LocalAppStrings.current
 
     Column(
         modifier = Modifier
@@ -51,13 +53,13 @@ fun LogsScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         SectionHeader(
-            title = "Diagnóstico & Logs",
-            subtitle = "Boot trace, mapas Vulkan e logcat em tempo real",
+            title = s.logsTitle,
+            subtitle = s.logsSubtitle,
             icon = Icons.Rounded.Terminal,
             iconAccent = InjectorColors.Primary,
             trailing = {
                 GradientActionButton(
-                    text = "Exportar",
+                    text = s.exportBtn,
                     icon = Icons.Rounded.Share,
                     brush = InjectorColors.PrimaryGradient,
                     contentColor = Color.White,
@@ -74,7 +76,7 @@ fun LogsScreen(
                                 putExtra(Intent.EXTRA_STREAM, uri)
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
-                            context.startActivity(Intent.createChooser(share, "Compartilhar Relatório KLEE"))
+                            context.startActivity(Intent.createChooser(share, s.shareReportTitle))
                         }
                     }
                 )
@@ -114,7 +116,7 @@ fun LogsScreen(
                                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace)
                             )
                         }
-                        StatusPill("${lastVerification.relevantLogcat.size} linhas", InjectorColors.Primary)
+                        StatusPill("${lastVerification.relevantLogcat.size} ${s.linesUnit}", InjectorColors.Primary)
                     }
                     Text(
                         lastVerification.relevantLogcat.takeLast(25).joinToString("\n"),
@@ -135,14 +137,14 @@ fun LogsScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Histórico da Sessão", color = InjectorColors.TextSecondary, style = MaterialTheme.typography.labelLarge)
+                Text(s.actionHistoryTitle, color = InjectorColors.TextSecondary, style = MaterialTheme.typography.labelLarge)
                 StatusPill("${logs.size}", InjectorColors.TextSecondary)
             }
             if (logs.isNotEmpty()) {
                 TextButton(onClick = onClearLogs) {
                     Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Limpar")
+                    Text(s.clearBtn)
                 }
             }
         }
@@ -150,7 +152,7 @@ fun LogsScreen(
         InjectorCard(modifier = Modifier.fillMaxWidth()) {
             if (logs.isEmpty()) {
                 Text(
-                    "Nenhuma ação registrada nesta sessão.",
+                    s.emptyLogsText,
                     color = InjectorColors.TextMuted,
                     style = MaterialTheme.typography.bodySmall
                 )

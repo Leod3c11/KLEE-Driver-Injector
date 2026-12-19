@@ -43,6 +43,9 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     private val _forceNoRootMode = MutableStateFlow(settingsStore.loadForceNoRootMode())
     val forceNoRootMode = _forceNoRootMode.asStateFlow()
 
+    private val _languageCode = MutableStateFlow(settingsStore.loadLanguageCode())
+    val languageCode = _languageCode.asStateFlow()
+
     private val _drivers = MutableStateFlow<List<VulkanDriverPackage>>(driverStore.loadDrivers())
     val drivers = _drivers.asStateFlow()
 
@@ -147,6 +150,11 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
             else if (_systemStatus.value.hasRoot) "Modo Root automático ativado (1-toque & troca instantânea)."
             else "Dispositivo sem Root detectado — usando Modo Sem Root."
         )
+    }
+
+    fun setLanguageCode(code: String) {
+        settingsStore.saveLanguageCode(code)
+        _languageCode.value = code
     }
 
     fun dismissFeedback() {

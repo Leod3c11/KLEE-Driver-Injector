@@ -65,6 +65,7 @@ import dev.klee.driverinjector.PanvkReleasePackage
 import dev.klee.driverinjector.PanvkRuntimeTuning
 import dev.klee.driverinjector.TerminalLineKind
 import dev.klee.driverinjector.VulkanDriverPackage
+import dev.klee.driverinjector.i18n.LocalAppStrings
 import dev.klee.driverinjector.ui.components.GradientActionButton
 import dev.klee.driverinjector.ui.components.HeroStatTile
 import dev.klee.driverinjector.ui.components.InjectorCard
@@ -106,6 +107,7 @@ fun PanvkForgeScreen(
     onImportBuiltZip: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val s = LocalAppStrings.current
 
     // 3 Forge Modes: CLOUD | COMMUNITY | LOCAL
     var activeMode by remember { mutableStateOf("CLOUD") }
@@ -191,8 +193,8 @@ fun PanvkForgeScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         SectionHeader(
-            title = "PanVK Forge",
-            subtitle = "Estúdio dedicado para compilar & turbinar Mesa PanVK",
+            title = s.panvkTitle,
+            subtitle = s.panvkSubtitle,
             badge = "MESA",
             icon = Icons.Rounded.LocalFireDepartment,
             iconAccent = InjectorColors.Panvk,
@@ -207,7 +209,7 @@ fun PanvkForgeScreen(
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Sync", style = MaterialTheme.typography.labelMedium)
+                    Text(s.syncBtn, style = MaterialTheme.typography.labelMedium)
                 }
             }
         )
@@ -311,21 +313,21 @@ fun PanvkForgeScreen(
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             ForgeModeTab(
-                label = "Compilar Nuvem",
+                label = s.panvkModeCloud,
                 icon = Icons.Rounded.CloudUpload,
                 selected = activeMode == "CLOUD",
                 onClick = { activeMode = "CLOUD" },
                 modifier = Modifier.weight(1f)
             )
             ForgeModeTab(
-                label = "Builds Prontas",
+                label = s.panvkModeCommunity,
                 icon = Icons.Rounded.CloudDownload,
                 selected = activeMode == "COMMUNITY",
                 onClick = { activeMode = "COMMUNITY" },
                 modifier = Modifier.weight(1f)
             )
             ForgeModeTab(
-                label = "Terminal Local",
+                label = s.panvkModeLocal,
                 icon = Icons.Rounded.Terminal,
                 selected = activeMode == "LOCAL",
                 onClick = { activeMode = "LOCAL" },
@@ -861,13 +863,13 @@ fun PanvkForgeScreen(
                     ) {
                         Icon(Icons.Rounded.Terminal, contentDescription = null, tint = InjectorColors.Panvk, modifier = Modifier.size(19.dp))
                         Column {
-                            Text("Compilador Local Automático", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                            Text(s.localCompilerTitle, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                if (terminalState.running) terminalState.activeLabel.ifBlank { "Executando..." }
+                                if (terminalState.running) terminalState.activeLabel.ifBlank { "..." }
                                 else if (terminalState.envReady) {
-                                    "${if (terminalState.useRootShell) "Root Chroot" else "PRoot Sem Root"} · Ubuntu 24.04 + LLVM 18 + NDK r30 ✓"
+                                    "${if (terminalState.useRootShell) s.chipRootChroot else s.chipProotNoRoot} · Ubuntu 24.04 + LLVM 18 + NDK r30 ✓"
                                 } else {
-                                    "${if (terminalState.useRootShell) "Root Chroot" else "PRoot Sem Root"} · 2 passos (baixar → compilar)"
+                                    "${if (terminalState.useRootShell) s.chipRootChroot else s.chipProotNoRoot} · Ubuntu 24.04 + NDK r30"
                                 },
                                 color = if (terminalState.envReady && !terminalState.running) InjectorColors.SuccessBright else InjectorColors.TextMuted,
                                 style = MaterialTheme.typography.labelSmall,
@@ -878,16 +880,16 @@ fun PanvkForgeScreen(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         val (pillTxt, pillCol) = when {
-                            terminalState.running -> "RODANDO" to InjectorColors.Panvk
-                            terminalState.envReady -> "AMBIENTE PRONTO" to InjectorColors.Success
-                            else -> "SEM ROOT OK" to InjectorColors.Primary
+                            terminalState.running -> s.pillRunning to InjectorColors.Panvk
+                            terminalState.envReady -> s.pillEnvReady to InjectorColors.Success
+                            else -> s.pillNoRootOk to InjectorColors.Primary
                         }
                         StatusPill(pillTxt, pillCol, leadingDot = true)
                         IconButton(onClick = onCopyTerminalOutput, modifier = Modifier.size(30.dp)) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copiar log", tint = InjectorColors.TextSecondary, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = InjectorColors.TextSecondary, modifier = Modifier.size(16.dp))
                         }
                         IconButton(onClick = onClearTerminal, enabled = !terminalState.running, modifier = Modifier.size(30.dp)) {
-                            Icon(Icons.Rounded.DeleteSweep, contentDescription = "Limpar", tint = InjectorColors.TextSecondary, modifier = Modifier.size(17.dp))
+                            Icon(Icons.Rounded.DeleteSweep, contentDescription = s.clearBtn, tint = InjectorColors.TextSecondary, modifier = Modifier.size(17.dp))
                         }
                     }
                 }
@@ -902,7 +904,7 @@ fun PanvkForgeScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                terminalState.activeLabel.ifBlank { "Preparando ambiente..." },
+                                terminalState.activeLabel.ifBlank { "..." },
                                 color = InjectorColors.Primary,
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
@@ -941,7 +943,7 @@ fun PanvkForgeScreen(
                         ) {
                             Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Parar Processo (Ctrl+C)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            Text(s.stopProcessBtn, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 } else {
@@ -949,7 +951,7 @@ fun PanvkForgeScreen(
                         // PASSO 1: Download & Install Ubuntu 24.04 ARM64 + LLVM 18 + Meson + Ninja + NDK r30
                         if (!terminalState.envReady) {
                             GradientActionButton(
-                                text = "1. Baixar e Preparar Ambiente Automático",
+                                text = s.step1AutoSetupBtn,
                                 icon = Icons.Rounded.Download,
                                 brush = InjectorColors.PrimaryGradient,
                                 contentColor = Color.White,
@@ -958,7 +960,7 @@ fun PanvkForgeScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Text(
-                                "Funciona SEM ROOT (PRoot integrado)! Baixa e instala automaticamente Ubuntu 24.04 ARM64 (~30 MB), Clang/LLVM 18, Meson, Ninja, Glslang e Android NDK r30 ARM64 (~160 MB) direto no app.",
+                                s.step1AutoSetupDesc,
                                 color = InjectorColors.TextMuted,
                                 style = MaterialTheme.typography.labelSmall
                             )
@@ -980,7 +982,7 @@ fun PanvkForgeScreen(
                                 ) {
                                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = InjectorColors.Success, modifier = Modifier.size(16.dp))
                                     Text(
-                                        "1. Ambiente Ubuntu ARM64 + NDK r30 Pronto (${if (terminalState.useRootShell) "Root" else "PRoot"})",
+                                        "${s.step1EnvReadyPrefix} (${if (terminalState.useRootShell) "Root" else "PRoot"})",
                                         color = InjectorColors.SuccessBright,
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
@@ -993,14 +995,14 @@ fun PanvkForgeScreen(
                                     enabled = !busy,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                                 ) {
-                                    Text("Atualizar", style = MaterialTheme.typography.labelSmall, color = InjectorColors.Primary)
+                                    Text(s.updateBtn, style = MaterialTheme.typography.labelSmall, color = InjectorColors.Primary)
                                 }
                             }
                         }
 
                         // PASSO 2: Start PanVK Compilation + Auto-Import into Drivers
                         GradientActionButton(
-                            text = "2. Começar a Compilar PanVK",
+                            text = s.step2StartCompileBtn,
                             icon = Icons.Rounded.PlayArrow,
                             brush = InjectorColors.PanvkGradient,
                             contentColor = Color.White,
@@ -1021,14 +1023,14 @@ fun PanvkForgeScreen(
                         selected = !terminalState.useRootShell,
                         onClick = { onSetTerminalUseRoot(false) },
                         enabled = !terminalState.running,
-                        label = { Text("PRoot (Sem Root)", style = MaterialTheme.typography.labelSmall) }
+                        label = { Text(s.chipProotNoRoot, style = MaterialTheme.typography.labelSmall) }
                     )
                     if (hasRoot) {
                         FilterChip(
                             selected = terminalState.useRootShell,
                             onClick = { onSetTerminalUseRoot(true) },
                             enabled = !terminalState.running,
-                            label = { Text("Root Chroot (Rápido)", style = MaterialTheme.typography.labelSmall) }
+                            label = { Text(s.chipRootChroot, style = MaterialTheme.typography.labelSmall) }
                         )
                     }
                     FilledTonalButton(
@@ -1041,7 +1043,7 @@ fun PanvkForgeScreen(
                             contentColor = InjectorColors.Primary
                         )
                     ) {
-                        Text("Checar Ambiente", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        Text(s.chipCheckEnv, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                     }
                     listOf("ls -la", "clang --version", "meson --version", "git --version", "df -h /").forEach { quickCmd ->
                         AssistChip(

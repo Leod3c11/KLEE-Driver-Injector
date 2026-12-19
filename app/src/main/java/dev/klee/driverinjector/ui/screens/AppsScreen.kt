@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.*
@@ -54,6 +55,7 @@ import dev.klee.driverinjector.MesaEnvPresets
 import dev.klee.driverinjector.NoRootPatchedBundle
 import dev.klee.driverinjector.VulkanDriverPackage
 import dev.klee.driverinjector.VulkanVerificationResult
+import dev.klee.driverinjector.i18n.LocalAppStrings
 import dev.klee.driverinjector.ui.components.AppIconAvatar
 import dev.klee.driverinjector.ui.components.GradientActionButton
 import dev.klee.driverinjector.ui.components.HeroStatTile
@@ -84,6 +86,8 @@ fun AppsScreen(
     lastVerification: VulkanVerificationResult?,
     progressText: String?,
     busy: Boolean,
+    activeLanguageBadge: String,
+    onOpenLanguagePicker: () -> Unit,
     onToggleForceNoRoot: (Boolean) -> Unit,
     onRecheckRoot: () -> Unit,
     onLoadApps: () -> Unit,
@@ -106,6 +110,7 @@ fun AppsScreen(
     onInstallExternalBundle: () -> Unit,
     onDismissExternalBundle: () -> Unit
 ) {
+    val s = LocalAppStrings.current
     val effectiveRoot = systemStatus.hasRoot && !forceNoRootMode
 
     var showPicker by remember { mutableStateOf(false) }
@@ -121,8 +126,8 @@ fun AppsScreen(
     }
 
     val modeAccent = if (effectiveRoot) InjectorColors.Success else InjectorColors.Vulkan
-    val modeTitle = if (effectiveRoot) "Modo Root · 1-Toque" else "Modo Sem Root · Universal"
-    val modeBadge = if (effectiveRoot) "ROOT" else "NO-ROOT"
+    val modeTitle = if (effectiveRoot) s.modeRootTitle else s.modeNoRootTitle
+    val modeBadge = if (effectiveRoot) s.modeRootBadge else s.modeNoRootBadge
 
     Column(
         modifier = Modifier
@@ -133,10 +138,25 @@ fun AppsScreen(
     ) {
         SectionHeader(
             title = "KLEE Injector",
-            subtitle = "PanVK Forge · Wrapper Lab · Sem Zygisk",
-            badge = "v1.6.5",
+            subtitle = s.appsHeaderSubtitle,
+            badge = "v1.6.6",
             icon = Icons.Rounded.Memory,
-            iconAccent = modeAccent
+            iconAccent = modeAccent,
+            trailing = {
+                FilledTonalButton(
+                    onClick = onOpenLanguagePicker,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = InjectorColors.Primary.copy(alpha = 0.16f),
+                        contentColor = InjectorColors.Primary
+                    )
+                ) {
+                    Icon(Icons.Rounded.Translate, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text(activeLanguageBadge, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                }
+            }
         )
 
         // Quick Action Bar (+ App / .APK .XAPK)
@@ -145,7 +165,7 @@ fun AppsScreen(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             GradientActionButton(
-                text = "Adicionar App",
+                text = s.addAppBtn,
                 icon = Icons.Rounded.Add,
                 brush = InjectorColors.PrimaryGradient,
                 contentColor = Color.White,
@@ -169,7 +189,7 @@ fun AppsScreen(
             ) {
                 Icon(Icons.Rounded.FileOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(".APK / .XAPK", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
+                Text(s.externalApkBtn, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge)
             }
         }
 
@@ -568,13 +588,13 @@ fun AppsScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                 Text(
-                                    "🛡 Dados Protegidos no Cofre KLEE",
+                                    s.vaultProtectedTitle,
                                     color = InjectorColors.SuccessBright,
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    "${vault.summaryLabel()} · ${vault.vaultPath} (realoca automático ao instalar)",
+                                    "${vault.summaryLabel()} · ${vault.vaultPath} (${s.vaultAutoRestoreNote})",
                                     color = InjectorColors.TextSecondary,
                                     style = MaterialTheme.typography.labelSmall,
                                     maxLines = 2,
@@ -591,7 +611,7 @@ fun AppsScreen(
                                     contentColor = Color.White
                                 )
                             ) {
-                                Text("Realocar", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                Text(s.relocateNowBtn, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -603,7 +623,7 @@ fun AppsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             GradientActionButton(
-                                text = if (isPatched) "Lançar" else "Abrir",
+                                text = if (isPatched) s.launchAppBtn else s.openAppBtn,
                                 icon = Icons.Rounded.PlayArrow,
                                 brush = if (isPatched && driverDisplay != null) InjectorColors.SuccessGradient else InjectorColors.PrimaryGradient,
                                 contentColor = Color.White,
@@ -619,7 +639,7 @@ fun AppsScreen(
                             ) {
                                 Icon(Icons.Rounded.Radar, contentDescription = null, modifier = Modifier.size(17.dp))
                                 Spacer(Modifier.width(5.dp))
-                                Text("Verificar", style = MaterialTheme.typography.labelLarge)
+                                Text(s.verifyBtn, style = MaterialTheme.typography.labelLarge)
                             }
                         }
 
@@ -636,7 +656,7 @@ fun AppsScreen(
                             ) {
                                 Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(17.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Injetar Driver (Root · 1 Toque)", fontWeight = FontWeight.SemiBold)
+                                Text(s.injectRoot1Tap, fontWeight = FontWeight.SemiBold)
                             }
                         } else {
                             Row(
@@ -655,7 +675,7 @@ fun AppsScreen(
                                 ) {
                                     Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, modifier = Modifier.size(15.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Atualizar Patch", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                                    Text(s.updatePatchBtn, maxLines = 1, style = MaterialTheme.typography.labelMedium)
                                 }
                                 if (hasBackup) {
                                     OutlinedButton(
@@ -666,7 +686,7 @@ fun AppsScreen(
                                     ) {
                                         Icon(Icons.Rounded.Restore, contentDescription = null, modifier = Modifier.size(15.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Restaurar", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                                        Text(s.restoreBtn, maxLines = 1, style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
                             }
@@ -675,16 +695,16 @@ fun AppsScreen(
                         // No-Root Mode Actions
                         if (isPatched && needsNoRootRebuild && bundle == null) {
                             Text(
-                                "⚠ Você alterou o driver, variáveis ou assinatura. Gere e instale o APK abaixo para aplicar no app.",
+                                s.pendingChangesWarn,
                                 color = InjectorColors.Warning,
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
                         GradientActionButton(
                             text = when {
-                                driverDisplay == null -> "Selecione um driver .zip (lápis)"
-                                isPatched && needsNoRootRebuild -> "Gerar APK Atualizado (Aplicar Mudanças)"
-                                else -> "Gerar APK com Driver Embutido"
+                                driverDisplay == null -> s.selectDriverFirst
+                                isPatched && needsNoRootRebuild -> s.generateUpdatedApk
+                                else -> s.generatePatchedApk
                             },
                             icon = Icons.Rounded.Build,
                             brush = InjectorColors.VulkanGradient,
@@ -710,16 +730,16 @@ fun AppsScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    "APK pronto (${bundle.apkFiles.size} arq. · ${bundle.driverTitle}$envInfo$sigInfo) em ${bundle.downloadsHint}",
+                                    "APK (${bundle.apkFiles.size} · ${bundle.driverTitle}$envInfo$sigInfo) · ${bundle.downloadsHint}",
                                     color = InjectorColors.SuccessBright,
                                     style = MaterialTheme.typography.labelSmall
                                 )
 
                                 Text(
                                     when {
-                                        needsUninstallFirst -> "🛡 Passo 1 move os dados do jogo (Data/OBB/Media) p/ o Cofre KLEE antes de desinstalar e o Passo 2 realoca tudo de volta!"
-                                        isPatched -> "✓ Assinatura KLEE já presente — toque direto em '2. Instalar'."
-                                        else -> "✓ Original removido! Toque em '2. Instalar' para instalar e realocar seus dados."
+                                        needsUninstallFirst -> s.noRootStep1Hint
+                                        isPatched -> s.noRootPatchedHint
+                                        else -> s.noRootRemovedHint
                                     },
                                     color = if (needsUninstallFirst) InjectorColors.Warning else InjectorColors.SuccessBright,
                                     style = MaterialTheme.typography.labelSmall
@@ -740,7 +760,7 @@ fun AppsScreen(
                                                 contentColor = Color.Black
                                             )
                                         ) {
-                                            Text("1. Proteger & Remover", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                            Text(s.step1ProtectRemove, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                         }
                                         OutlinedButton(
                                             onClick = { onInstallNoRootApk(rule.packageName) },
@@ -751,7 +771,7 @@ fun AppsScreen(
                                         ) {
                                             Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(15.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text("2. Instalar", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                            Text(s.step2Install, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                         }
                                     } else {
                                         if (isCurrentlyInstalled) {
@@ -762,11 +782,11 @@ fun AppsScreen(
                                                 shape = RoundedCornerShape(11.dp),
                                                 contentPadding = PaddingValues(horizontal = 10.dp)
                                             ) {
-                                                Text("Remover", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                                Text(s.removeBtn, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                             }
                                         }
                                         GradientActionButton(
-                                            text = "2. Instalar & Realocar Dados",
+                                            text = s.step2InstallRelocate,
                                             icon = Icons.Rounded.DownloadDone,
                                             brush = InjectorColors.SuccessGradient,
                                             contentColor = Color.White,
@@ -792,7 +812,7 @@ fun AppsScreen(
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Abrir App", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                Text(s.openAppBtn, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -805,7 +825,7 @@ fun AppsScreen(
                                 contentPadding = PaddingValues(horizontal = 8.dp)
                             ) {
                                 Text(
-                                    if (vault?.hasVaultData == true) "Realocar Dados" else "Proteger Dados",
+                                    if (vault?.hasVaultData == true) s.relocateDataBtn else s.protectDataBtn,
                                     style = MaterialTheme.typography.labelSmall,
                                     maxLines = 1
                                 )

@@ -38,6 +38,7 @@ import dev.klee.driverinjector.VulkanDriverPackage
 import dev.klee.driverinjector.WrapperBuildConfig
 import dev.klee.driverinjector.WrapperBuildResult
 import dev.klee.driverinjector.WrapperCatalog
+import dev.klee.driverinjector.i18n.LocalAppStrings
 import dev.klee.driverinjector.ui.components.GradientActionButton
 import dev.klee.driverinjector.ui.components.HeroStatTile
 import dev.klee.driverinjector.ui.components.InjectorCard
@@ -58,6 +59,7 @@ fun WrapperLabScreen(
     onBuildWrapper: (WrapperBuildConfig) -> Unit,
     onProbeDriver: (VulkanDriverPackage) -> Unit
 ) {
+    val s = LocalAppStrings.current
     // Base target selection ("STOCK" or imported driver ID)
     val baseOptions = remember(drivers) {
         buildList {
@@ -153,8 +155,8 @@ fun WrapperLabScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         SectionHeader(
-            title = "Wrapper Lab",
-            subtitle = "Inspecione o driver nativo e monte seu wrapper Vulkan",
+            title = s.wrapperTitle,
+            subtitle = s.wrapperSubtitle,
             badge = "NEW",
             icon = Icons.Rounded.AutoAwesome,
             iconAccent = InjectorColors.Vulkan,
@@ -167,7 +169,7 @@ fun WrapperLabScreen(
                 ) {
                     Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Analisar", style = MaterialTheme.typography.labelMedium)
+                    Text(s.inspectStockBtn, style = MaterialTheme.typography.labelMedium)
                 }
             }
         )

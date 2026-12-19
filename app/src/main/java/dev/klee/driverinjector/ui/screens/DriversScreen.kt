@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import dev.klee.driverinjector.AdrenoToolsProbeResult
 import dev.klee.driverinjector.DeviceSystemStatus
 import dev.klee.driverinjector.VulkanDriverPackage
+import dev.klee.driverinjector.i18n.LocalAppStrings
 import dev.klee.driverinjector.ui.components.GradientActionButton
 import dev.klee.driverinjector.ui.components.HeroStatTile
 import dev.klee.driverinjector.ui.components.InjectorCard
@@ -46,6 +47,7 @@ fun DriversScreen(
     onProbeDriver: (VulkanDriverPackage) -> Unit,
     onDeleteDriver: (String) -> Unit
 ) {
+    val s = LocalAppStrings.current
     val zipPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -60,13 +62,13 @@ fun DriversScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         SectionHeader(
-            title = "Drivers Vulkan",
-            subtitle = "PanVK, Turnip & pacotes AdrenoTools (.zip)",
+            title = s.driversTitle,
+            subtitle = s.driversSubtitle,
             icon = Icons.Rounded.FolderZip,
             iconAccent = InjectorColors.Vulkan,
             trailing = {
                 GradientActionButton(
-                    text = "Importar",
+                    text = s.importBtn,
                     icon = Icons.Rounded.Add,
                     brush = InjectorColors.VulkanGradient,
                     contentColor = Color.White,
@@ -108,19 +110,19 @@ fun DriversScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 HeroStatTile(
-                    label = "SoC / Hardware",
+                    label = s.hardwareSocLabel,
                     value = systemStatus.hardwareSoc.ifBlank { "arm64" },
                     accent = InjectorColors.TextPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 HeroStatTile(
-                    label = "Vulkan Stock",
+                    label = s.vulkanStockLabel,
                     value = systemStatus.roHardwareVulkan.ifBlank { "default" },
                     accent = InjectorColors.Vulkan,
                     modifier = Modifier.weight(1f)
                 )
                 HeroStatTile(
-                    label = "EGL Stock",
+                    label = s.eglStockLabel,
                     value = systemStatus.roHardwareEgl.ifBlank { "default" },
                     accent = InjectorColors.Angle,
                     modifier = Modifier.weight(1f)
@@ -227,9 +229,9 @@ fun DriversScreen(
                     ) {
                         Icon(Icons.Rounded.FolderZip, contentDescription = null, tint = InjectorColors.Vulkan, modifier = Modifier.size(26.dp))
                     }
-                    Text("Nenhum driver importado", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                    Text(s.emptyDriversTitle, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "Toque em \"Importar\" no topo para carregar um pacote PanVK ou Turnip (.adpkg.zip) e testá-lo nativamente!",
+                        s.emptyDriversBody,
                         color = InjectorColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -274,7 +276,7 @@ fun DriversScreen(
                             )
                         }
                         IconButton(onClick = { onDeleteDriver(drv.id) }, enabled = !busy) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Excluir", tint = InjectorColors.Danger, modifier = Modifier.size(19.dp))
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = s.removeBtn, tint = InjectorColors.Danger, modifier = Modifier.size(19.dp))
                         }
                     }
 
@@ -300,7 +302,7 @@ fun DriversScreen(
                     ) {
                         Icon(Icons.Rounded.Science, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Testar Driver (AdrenoTools Nativo)", fontWeight = FontWeight.SemiBold)
+                        Text("${s.testDriverBtn} (AdrenoTools)", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

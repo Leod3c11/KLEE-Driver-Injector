@@ -13,6 +13,7 @@
         android:allowBackup="true"
         android:extractNativeLibs="true"
         android:requestLegacyExternalStorage="true"
+        android:localeConfig="@xml/locales_config"
         android:icon="@drawable/ic_launcher_foreground"
         android:label="KLEE Driver Injector"
         android:roundIcon="@drawable/ic_launcher_foreground"

@@ -30,10 +30,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.klee.driverinjector.i18n.AppLanguage
+import dev.klee.driverinjector.i18n.AppStringsCatalog
+import dev.klee.driverinjector.i18n.LanguagePickerDialog
+import dev.klee.driverinjector.i18n.LocalAppStrings
 import dev.klee.driverinjector.ui.components.FeedbackBanner
 import dev.klee.driverinjector.ui.screens.AppsScreen
 import dev.klee.driverinjector.ui.screens.DriversScreen
@@ -43,6 +50,7 @@ import dev.klee.driverinjector.ui.screens.WrapperLabScreen
 import dev.klee.driverinjector.ui.theme.DriverInjectorTheme
 import dev.klee.driverinjector.ui.theme.InjectorColors
 import kotlinx.coroutines.delay
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private val resumeTick = mutableIntStateOf(0)
@@ -78,6 +86,20 @@ private data class NavTab(val route: String, val label: String, val icon: ImageV
 @Composable
 private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
     val activityContext = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val systemLocale: Locale = remember(configuration) {
+        if (!configuration.locales.isEmpty) configuration.locales[0] else Locale.getDefault()
+    }
+    val selectedLanguageCode by vm.languageCode.collectAsState()
+    val resolvedLanguage = remember(selectedLanguageCode, systemLocale) {
+        AppStringsCatalog.resolveLanguage(selectedLanguageCode, systemLocale)
+    }
+    val appStrings = remember(resolvedLanguage, systemLocale) {
+        AppStringsCatalog.forLanguage(resolvedLanguage, systemLocale)
+    }
+    val layoutDir = if (resolvedLanguage.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+    var showLanguagePicker by remember { mutableStateOf(false) }
+
     val systemStatus by vm.systemStatus.collectAsState()
     val forceNoRoot by vm.forceNoRootMode.collectAsState()
     val drivers by vm.drivers.collectAsState()
@@ -112,13 +134,13 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
 
     var currentTab by remember { mutableStateOf("APPS") }
 
-    val tabs = remember {
+    val tabs = remember(appStrings) {
         listOf(
-            NavTab("APPS", "Apps", Icons.Rounded.Apps),
-            NavTab("DRIVERS", "Drivers", Icons.Rounded.FolderZip),
-            NavTab("PANVK", "PanVK", Icons.Rounded.LocalFireDepartment),
-            NavTab("WRAPPER", "Wrapper", Icons.Rounded.AutoAwesome),
-            NavTab("LOGS", "Logs", Icons.Rounded.Terminal)
+            NavTab("APPS", appStrings.navApps, Icons.Rounded.Apps),
+            NavTab("DRIVERS", appStrings.navDrivers, Icons.Rounded.FolderZip),
+            NavTab("PANVK", appStrings.navPanvk, Icons.Rounded.LocalFireDepartment),
+            NavTab("WRAPPER", appStrings.navWrapper, Icons.Rounded.AutoAwesome),
+            NavTab("LOGS", appStrings.navLogs, Icons.Rounded.Terminal)
         )
     }
 
@@ -156,166 +178,182 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(InjectorColors.Background)
+    CompositionLocalProvider(
+        LocalAppStrings provides appStrings,
+        LocalLayoutDirection provides layoutDir
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(260.dp)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            ambientAccent.copy(alpha = 0.12f),
-                            InjectorColors.Primary.copy(alpha = 0.04f),
-                            Color.Transparent
+                .fillMaxSize()
+                .background(InjectorColors.Background)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(260.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                ambientAccent.copy(alpha = 0.12f),
+                                InjectorColors.Primary.copy(alpha = 0.04f),
+                                Color.Transparent
+                            )
                         )
                     )
-                )
-        )
+            )
 
-        Scaffold(
-            containerColor = Color.Transparent,
-            bottomBar = {
-                FloatingPillBottomBar(
-                    tabs = tabs,
-                    currentRoute = currentTab,
-                    onSelect = { currentTab = it }
-                )
-            }
-        ) { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (busy) {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().height(2.5.dp),
-                        color = InjectorColors.Primary,
-                        trackColor = InjectorColors.Surface
+            Scaffold(
+                containerColor = Color.Transparent,
+                bottomBar = {
+                    FloatingPillBottomBar(
+                        tabs = tabs,
+                        currentRoute = currentTab,
+                        onSelect = { currentTab = it }
                     )
                 }
-
-                AnimatedVisibility(visible = feedback != null, enter = fadeIn(), exit = fadeOut()) {
-                    feedback?.let { fb ->
-                        FeedbackBanner(
-                            feedback = fb,
-                            onDismiss = vm::dismissFeedback,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            ) { innerPadding ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (busy) {
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(2.5.dp),
+                            color = InjectorColors.Primary,
+                            trackColor = InjectorColors.Surface
                         )
                     }
-                }
 
-                Box(modifier = Modifier.weight(1f)) {
-                    AnimatedContent(
-                        targetState = currentTab,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "tabTransition"
-                    ) { tabRoute ->
-                        when (tabRoute) {
-                            "APPS" -> AppsScreen(
-                                systemStatus = systemStatus,
-                                forceNoRootMode = forceNoRoot,
-                                rules = rules,
-                                installedApps = installedApps,
-                                drivers = drivers,
-                                patchedPackages = patchedPackages,
-                                installedRulePackages = installedRulePackages,
-                                installedEmbeddedStatus = installedEmbeddedStatus,
-                                rootBackupPackages = rootBackups,
-                                gameDataVaults = gameDataVaults,
-                                noRootBundles = noRootBundles,
-                                externalPreview = externalPreview,
-                                externalBundle = externalBundle,
-                                appGraphicsApis = appApis,
-                                lastVerification = verification,
-                                progressText = progressText,
-                                busy = busy,
-                                onToggleForceNoRoot = vm::setForceNoRootMode,
-                                onRecheckRoot = vm::recheckRoot,
-                                onLoadApps = vm::loadInstalledApps,
-                                onDetectApi = vm::detectGraphicsApiForPackage,
-                                onSaveRule = vm::saveRule,
-                                onDeleteRule = vm::deleteRule,
-                                onInjectRoot = vm::injectAppRoot,
-                                onRestoreRoot = vm::restoreOriginalRoot,
-                                onLaunchApp = vm::launchApp,
-                                onVerifyNow = vm::verifyNow,
-                                onBuildNoRootApk = vm::buildNoRootApk,
-                                onInstallNoRootApk = vm::installNoRootBundle,
-                                onUninstallOriginal = vm::requestUninstallOriginal,
-                                onBackupGameData = vm::backupGameDataNow,
-                                onRestoreGameData = vm::restoreGameDataNow,
-                                onCopyAdbAngle = vm::copyAdbAngleCommand,
-                                onInspectExternalArchive = vm::inspectExternalArchive,
-                                onDismissExternalPreview = vm::dismissExternalPreview,
-                                onPatchExternalArchive = vm::patchExternalArchive,
-                                onInstallExternalBundle = vm::installExternalBundle,
-                                onDismissExternalBundle = vm::dismissExternalBundle
-                            )
-                            "DRIVERS" -> DriversScreen(
-                                drivers = drivers,
-                                systemStatus = systemStatus,
-                                probeResult = probeResult,
-                                busy = busy,
-                                onImportZip = vm::importDriverZip,
-                                onProbeDriver = vm::probeDriver,
-                                onDeleteDriver = vm::deleteDriver
-                            )
-                            "PANVK" -> PanvkForgeScreen(
-                                telemetry = panvkTelemetry,
-                                hasRoot = systemStatus.hasRoot,
-                                cloudConfig = panvkCloudConfig,
-                                cloudRuns = panvkCloudRuns,
-                                ownForgeReleases = panvkOwnReleases,
-                                communityReleases = panvkCommunityReleases,
-                                lastImportedPanvk = lastImportedPanvk,
-                                terminalState = terminalState,
-                                progressText = progressText,
-                                busy = busy,
-                                onSaveCloudConfig = vm::savePanvkCloudConfig,
-                                onDispatchCloudBuild = vm::dispatchPanvkCloudBuild,
-                                onRefreshCloudRuns = vm::refreshPanvkCloudRuns,
-                                onRefreshCommunityHub = vm::refreshPanvkCommunityHub,
-                                onDownloadAndImportRelease = vm::downloadAndImportPanvkRelease,
-                                onSaveLocalScript = vm::savePanvkLocalScript,
-                                onCopyLocalScript = vm::copyPanvkLocalScript,
-                                onApplyRuntimeTuningToPanvkApps = vm::applyPanvkRuntimeTuningToApps,
-                                onProbeDriver = vm::probeDriver,
-                                onSetTerminalUseRoot = vm::setTerminalUseRoot,
-                                onRunTerminalCommand = vm::runTerminalCommand,
-                                onRunTerminalAudit = vm::runTerminalAudit,
-                                onRunTerminalAutoSetup = vm::runTerminalAutoSetup,
-                                onRunTerminalBuildPanvk = vm::runTerminalBuildPanvk,
-                                onStopTerminalProcess = vm::stopTerminalProcess,
-                                onClearTerminal = vm::clearTerminal,
-                                onCopyTerminalOutput = vm::copyTerminalOutput,
-                                onImportBuiltZip = vm::importZipFileFromTerminal
-                            )
-                            "WRAPPER" -> WrapperLabScreen(
-                                stockProfile = stockVulkanProfile,
-                                drivers = drivers,
-                                lastWrapperResult = lastWrapperResult,
-                                probeResult = probeResult,
-                                progressText = progressText,
-                                busy = busy,
-                                onInspectStock = vm::inspectStockVulkan,
-                                onBuildWrapper = vm::buildVulkanWrapper,
-                                onProbeDriver = vm::probeDriver
-                            )
-                            "LOGS" -> LogsScreen(
-                                logs = logs,
-                                lastVerification = verification,
-                                busy = busy,
-                                onExportLog = vm::exportDiagnosticLog,
-                                onClearLogs = vm::clearLogs
+                    AnimatedVisibility(visible = feedback != null, enter = fadeIn(), exit = fadeOut()) {
+                        feedback?.let { fb ->
+                            FeedbackBanner(
+                                feedback = fb,
+                                onDismiss = vm::dismissFeedback,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                             )
                         }
                     }
+
+                    Box(modifier = Modifier.weight(1f)) {
+                        AnimatedContent(
+                            targetState = currentTab,
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            label = "tabTransition"
+                        ) { tabRoute ->
+                            when (tabRoute) {
+                                "APPS" -> AppsScreen(
+                                    systemStatus = systemStatus,
+                                    forceNoRootMode = forceNoRoot,
+                                    rules = rules,
+                                    installedApps = installedApps,
+                                    drivers = drivers,
+                                    patchedPackages = patchedPackages,
+                                    installedRulePackages = installedRulePackages,
+                                    installedEmbeddedStatus = installedEmbeddedStatus,
+                                    rootBackupPackages = rootBackups,
+                                    gameDataVaults = gameDataVaults,
+                                    noRootBundles = noRootBundles,
+                                    externalPreview = externalPreview,
+                                    externalBundle = externalBundle,
+                                    appGraphicsApis = appApis,
+                                    lastVerification = verification,
+                                    progressText = progressText,
+                                    busy = busy,
+                                    activeLanguageBadge = "${resolvedLanguage.flag} ${resolvedLanguage.shortBadge}",
+                                    onOpenLanguagePicker = { showLanguagePicker = true },
+                                    onToggleForceNoRoot = vm::setForceNoRootMode,
+                                    onRecheckRoot = vm::recheckRoot,
+                                    onLoadApps = vm::loadInstalledApps,
+                                    onDetectApi = vm::detectGraphicsApiForPackage,
+                                    onSaveRule = vm::saveRule,
+                                    onDeleteRule = vm::deleteRule,
+                                    onInjectRoot = vm::injectAppRoot,
+                                    onRestoreRoot = vm::restoreOriginalRoot,
+                                    onLaunchApp = vm::launchApp,
+                                    onVerifyNow = vm::verifyNow,
+                                    onBuildNoRootApk = vm::buildNoRootApk,
+                                    onInstallNoRootApk = vm::installNoRootBundle,
+                                    onUninstallOriginal = vm::requestUninstallOriginal,
+                                    onBackupGameData = vm::backupGameDataNow,
+                                    onRestoreGameData = vm::restoreGameDataNow,
+                                    onCopyAdbAngle = vm::copyAdbAngleCommand,
+                                    onInspectExternalArchive = vm::inspectExternalArchive,
+                                    onDismissExternalPreview = vm::dismissExternalPreview,
+                                    onPatchExternalArchive = vm::patchExternalArchive,
+                                    onInstallExternalBundle = vm::installExternalBundle,
+                                    onDismissExternalBundle = vm::dismissExternalBundle
+                                )
+                                "DRIVERS" -> DriversScreen(
+                                    drivers = drivers,
+                                    systemStatus = systemStatus,
+                                    probeResult = probeResult,
+                                    busy = busy,
+                                    onImportZip = vm::importDriverZip,
+                                    onProbeDriver = vm::probeDriver,
+                                    onDeleteDriver = vm::deleteDriver
+                                )
+                                "PANVK" -> PanvkForgeScreen(
+                                    telemetry = panvkTelemetry,
+                                    hasRoot = systemStatus.hasRoot,
+                                    cloudConfig = panvkCloudConfig,
+                                    cloudRuns = panvkCloudRuns,
+                                    ownForgeReleases = panvkOwnReleases,
+                                    communityReleases = panvkCommunityReleases,
+                                    lastImportedPanvk = lastImportedPanvk,
+                                    terminalState = terminalState,
+                                    progressText = progressText,
+                                    busy = busy,
+                                    onSaveCloudConfig = vm::savePanvkCloudConfig,
+                                    onDispatchCloudBuild = vm::dispatchPanvkCloudBuild,
+                                    onRefreshCloudRuns = vm::refreshPanvkCloudRuns,
+                                    onRefreshCommunityHub = vm::refreshPanvkCommunityHub,
+                                    onDownloadAndImportRelease = vm::downloadAndImportPanvkRelease,
+                                    onSaveLocalScript = vm::savePanvkLocalScript,
+                                    onCopyLocalScript = vm::copyPanvkLocalScript,
+                                    onApplyRuntimeTuningToPanvkApps = vm::applyPanvkRuntimeTuningToApps,
+                                    onProbeDriver = vm::probeDriver,
+                                    onSetTerminalUseRoot = vm::setTerminalUseRoot,
+                                    onRunTerminalCommand = vm::runTerminalCommand,
+                                    onRunTerminalAudit = vm::runTerminalAudit,
+                                    onRunTerminalAutoSetup = vm::runTerminalAutoSetup,
+                                    onRunTerminalBuildPanvk = vm::runTerminalBuildPanvk,
+                                    onStopTerminalProcess = vm::stopTerminalProcess,
+                                    onClearTerminal = vm::clearTerminal,
+                                    onCopyTerminalOutput = vm::copyTerminalOutput,
+                                    onImportBuiltZip = vm::importZipFileFromTerminal
+                                )
+                                "WRAPPER" -> WrapperLabScreen(
+                                    stockProfile = stockVulkanProfile,
+                                    drivers = drivers,
+                                    lastWrapperResult = lastWrapperResult,
+                                    probeResult = probeResult,
+                                    progressText = progressText,
+                                    busy = busy,
+                                    onInspectStock = vm::inspectStockVulkan,
+                                    onBuildWrapper = vm::buildVulkanWrapper,
+                                    onProbeDriver = vm::probeDriver
+                                )
+                                "LOGS" -> LogsScreen(
+                                    logs = logs,
+                                    lastVerification = verification,
+                                    busy = busy,
+                                    onExportLog = vm::exportDiagnosticLog,
+                                    onClearLogs = vm::clearLogs
+                                )
+                            }
+                        }
+                    }
                 }
+            }
+
+            if (showLanguagePicker) {
+                LanguagePickerDialog(
+                    selectedCode = selectedLanguageCode,
+                    systemLocale = systemLocale,
+                    onSelect = vm::setLanguageCode,
+                    onDismiss = { showLanguagePicker = false }
+                )
             }
         }
     }
