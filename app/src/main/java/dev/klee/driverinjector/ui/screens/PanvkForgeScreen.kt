@@ -268,7 +268,7 @@ fun PanvkForgeScreen(
                     }
                 }
                 StatusPill(
-                    if (telemetry.isMaliGpu) telemetry.archVersion else "NÃO-MALI",
+                    if (telemetry.isMaliGpu) telemetry.archVersion else s.nonMaliBadge,
                     if (telemetry.isMaliGpu) InjectorColors.Panvk else InjectorColors.Warning,
                     leadingDot = true
                 )
@@ -281,20 +281,20 @@ fun PanvkForgeScreen(
                 HeroStatTile(
                     label = "/dev/mali0",
                     value = when {
-                        telemetry.devMaliPresent -> "Presente ✓"
-                        else -> "Ausente"
+                        telemetry.devMaliPresent -> s.presentOk
+                        else -> s.absentLabel
                     },
                     accent = if (telemetry.devMaliPresent) InjectorColors.Success else InjectorColors.Warning,
                     modifier = Modifier.weight(1f)
                 )
                 HeroStatTile(
-                    label = "Perfil Ideal",
+                    label = s.idealProfileLabel,
                     value = telemetry.recommendedProfileId.substringBefore("-").uppercase(),
                     accent = InjectorColors.Panvk,
                     modifier = Modifier.weight(1f)
                 )
                 HeroStatTile(
-                    label = "Página / API",
+                    label = s.pageApiLabel,
                     value = "${telemetry.pageSizeKb}KB · SDK ${telemetry.androidSdk}",
                     accent = InjectorColors.Primary,
                     modifier = Modifier.weight(1f)
@@ -348,12 +348,12 @@ fun PanvkForgeScreen(
                 ) {
                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = InjectorColors.Success, modifier = Modifier.size(20.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("PanVK Importado na Lista de Drivers!", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                        Text(s.panvkImportedTitle, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                         Text("${lastImportedPanvk.name} (${lastImportedPanvk.primaryLibName})", color = InjectorColors.SuccessBright, style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 GradientActionButton(
-                    text = "Testar PanVK Agora (Probe Nativo)",
+                    text = s.testPanvkNowBtn,
                     icon = Icons.Rounded.Science,
                     brush = InjectorColors.SuccessGradient,
                     contentColor = Color.White,
@@ -377,19 +377,19 @@ fun PanvkForgeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Icon(Icons.Rounded.AutoFixHigh, contentDescription = null, tint = InjectorColors.Panvk, modifier = Modifier.size(18.dp))
-                    Text("Receita de Compilação Mesa PanVK", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                    Text(s.buildRecipeTitle, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                 }
 
                 OutlinedTextField(
                     value = buildName,
                     onValueChange = { buildName = it },
-                    label = { Text("Nome da Build (.adpkg.zip)") },
+                    label = { Text(s.buildNameLabel) },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text("Fonte do Código-Fonte PanVK", color = InjectorColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+                Text(s.panvkSourceTitle, color = InjectorColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
                 Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     PanvkForgeCatalog.SOURCES.forEach { src ->
                         val sel = sourcePreset == src.id
@@ -427,8 +427,8 @@ fun PanvkForgeScreen(
                     OutlinedTextField(
                         value = customRepoUrl,
                         onValueChange = { customRepoUrl = it },
-                        label = { Text("URL Git Customizada (vazio = Mesa GitLab oficial)") },
-                        placeholder = { Text("https://github.com/usuario/mesa-panvk.git") },
+                        label = { Text(s.customGitUrlLabel) },
+                        placeholder = { Text("https://github.com/user/mesa-panvk.git") },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -437,7 +437,7 @@ fun PanvkForgeScreen(
 
                 val profileOptions = remember { PanvkForgeCatalog.PROFILES.map { it.id to "${it.title} · ${it.gpus}" } }
                 SelectorBox(
-                    label = "Perfil de Arquitetura Mali",
+                    label = s.maliArchProfileLabel,
                     selectedText = profileOptions.firstOrNull { it.first == archProfile }?.second ?: profileOptions.first().second,
                     options = profileOptions.map { it.second },
                     accent = InjectorColors.Panvk,
@@ -446,15 +446,15 @@ fun PanvkForgeScreen(
                     }
                 )
 
-                val buildTypeOpts = remember {
+                val buildTypeOpts = remember(s) {
                     listOf(
-                        "release" to "Release (-O3 · Máximo FPS)",
-                        "debugoptimized" to "DebugOptimized (-O2 · Estável + Símbolos)",
-                        "minsize" to "MinSize (-Os · Menor Binário)"
+                        "release" to s.optRelease,
+                        "debugoptimized" to s.optDebugOpt,
+                        "minsize" to s.optMinSize
                     )
                 }
                 SelectorBox(
-                    label = "Otimização do Compilador (Meson)",
+                    label = s.compilerOptLabel,
                     selectedText = buildTypeOpts.firstOrNull { it.first == buildType }?.second ?: buildTypeOpts.first().second,
                     options = buildTypeOpts.map { it.second },
                     accent = InjectorColors.Primary,
@@ -463,14 +463,14 @@ fun PanvkForgeScreen(
 
                 val apiOpts = remember {
                     listOf(
-                        29 to "Android API 29 (Android 10+ · Máxima compatibilidade)",
-                        31 to "Android API 31 (Android 12+ · Padrão Mesa 27)",
+                        29 to "Android API 29 (Android 10+)",
+                        31 to "Android API 31 (Android 12+ · Mesa 27)",
                         33 to "Android API 33 (Android 13+)",
                         34 to "Android API 34 (Android 14–16)"
                     )
                 }
                 SelectorBox(
-                    label = "Android NDK Target API",
+                    label = s.ndkTargetApiLabel,
                     selectedText = apiOpts.firstOrNull { it.first == androidApi }?.second ?: apiOpts[1].second,
                     options = apiOpts.map { it.second },
                     accent = InjectorColors.Vulkan,
@@ -479,13 +479,13 @@ fun PanvkForgeScreen(
 
                 val cpuOpts = remember {
                     listOf(
-                        "armv8.2-a+fp16+dotprod" to "ARMv8.2-A + FP16 + DotProd (Cortex-X4 / A720 / Dimensity)",
-                        "armv8.2-a" to "ARMv8.2-A (Intermediário moderno)",
-                        "armv8-a" to "ARMv8-A (Universal compatível com todos ARM64)"
+                        "armv8.2-a+fp16+dotprod" to "ARMv8.2-A + FP16 + DotProd (Cortex-X4 / A720)",
+                        "armv8.2-a" to "ARMv8.2-A",
+                        "armv8-a" to "ARMv8-A (Universal ARM64)"
                     )
                 }
                 SelectorBox(
-                    label = "Instruções CPU ARM64 (-march)",
+                    label = s.cpuTuningLabel,
                     selectedText = cpuOpts.firstOrNull { it.first == cpuTuning }?.second ?: cpuOpts.first().second,
                     options = cpuOpts.map { it.second },
                     accent = InjectorColors.Angle,
@@ -493,26 +493,26 @@ fun PanvkForgeScreen(
                 )
 
                 ForgeSwitchRow(
-                    title = "Alinhamento ELF 16 KB (Android 15/16)",
-                    subtitle = "Passa -Wl,-z,max-page-size=16384 no linker para carregar sem erro em dispositivos 16 KB.",
+                    title = s.align16kTitle,
+                    subtitle = s.align16kDesc,
                     checked = align16k,
                     onCheckedChange = { align16k = it }
                 )
                 ForgeSwitchRow(
-                    title = "Backend Gralloc Android (AHB / libui)",
-                    subtitle = "Gera stubs gralloc para compatibilidade total de Swapchain e SurfaceFlinger.",
+                    title = s.grallocTitle,
+                    subtitle = s.grallocDesc,
                     checked = enableGralloc,
                     onCheckedChange = { enableGralloc = it }
                 )
                 ForgeSwitchRow(
-                    title = "ThinLTO (-Db_lto=true)",
-                    subtitle = "Otimização em tempo de link (melhora performance do compilador de shaders; build ~3 min mais longo).",
+                    title = s.ltoTitle,
+                    subtitle = s.ltoDesc,
                     checked = enableLto,
                     onCheckedChange = { enableLto = it }
                 )
                 ForgeSwitchRow(
-                    title = "Strip Símbolos (llvm-strip)",
-                    subtitle = "Compacta libvulkan_panfrost.so de ~120 MB para ~18–26 MB (~6 MB no .zip).",
+                    title = s.stripTitle,
+                    subtitle = s.stripDesc,
                     checked = stripSymbols,
                     onCheckedChange = { stripSymbols = it }
                 )
@@ -528,7 +528,7 @@ fun PanvkForgeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Avançado: Branch, Patch .diff e Flags Meson", color = InjectorColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+                    Text(s.advancedSectionTitle, color = InjectorColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
                     Icon(
                         if (showAdvanced) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                         contentDescription = null,
@@ -541,8 +541,8 @@ fun PanvkForgeScreen(
                     OutlinedTextField(
                         value = gitRef,
                         onValueChange = { gitRef = it },
-                        label = { Text("Branch / Tag / Commit (opcional)") },
-                        placeholder = { Text("Ex: main, v1.7.0 ou hash do commit") },
+                        label = { Text(s.branchTagLabel) },
+                        placeholder = { Text(s.branchTagHint) },
                         singleLine = true,
                         shape = RoundedCornerShape(11.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -550,7 +550,7 @@ fun PanvkForgeScreen(
                     OutlinedTextField(
                         value = customPatchUrl,
                         onValueChange = { customPatchUrl = it },
-                        label = { Text("URL de Patch (.patch / .diff) para git apply") },
+                        label = { Text("Patch URL (.patch / .diff · git apply)") },
                         placeholder = { Text("https://github.com/.../commit/abc123.patch") },
                         singleLine = true,
                         shape = RoundedCornerShape(11.dp),
@@ -559,8 +559,8 @@ fun PanvkForgeScreen(
                     OutlinedTextField(
                         value = extraMesonArgs,
                         onValueChange = { extraMesonArgs = it },
-                        label = { Text("Flags Meson Extras") },
-                        placeholder = { Text("Ex: -Dpanfrost-kmds=kbase -Db_ndebug=true") },
+                        label = { Text(s.extraMesonLabel) },
+                        placeholder = { Text("-Dpanfrost-kmds=kbase -Db_ndebug=true") },
                         singleLine = true,
                         shape = RoundedCornerShape(11.dp),
                         textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -588,15 +588,15 @@ fun PanvkForgeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(Icons.Rounded.Key, contentDescription = null, tint = InjectorColors.Primary, modifier = Modifier.size(18.dp))
-                        Text("Conexão GitHub Actions (Compilação Real)", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                        Text(s.ghActionsTitle, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                     }
                     StatusPill(
-                        if (ghToken.isNotBlank()) "TOKEN OK" else "SEM TOKEN",
+                        if (ghToken.isNotBlank()) s.tokenOkPill else s.noTokenPill,
                         if (ghToken.isNotBlank()) InjectorColors.Success else InjectorColors.Warning
                     )
                 }
                 Text(
-                    "Dispara o workflow panvk-forge.yml no servidor Linux x86_64 gratuito do GitHub (compila Mesa C/C++ + LLVM + NDK r27c de verdade e publica o .adpkg.zip pronto para baixar aqui!).",
+                    s.ghActionsDesc,
                     color = InjectorColors.TextSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -604,7 +604,7 @@ fun PanvkForgeScreen(
                     OutlinedTextField(
                         value = ghRepo,
                         onValueChange = { ghRepo = it },
-                        label = { Text("Repositório (dono/repo)") },
+                        label = { Text(s.repoOwnerLabel) },
                         singleLine = true,
                         shape = RoundedCornerShape(11.dp),
                         modifier = Modifier.weight(1.6f)
@@ -612,7 +612,7 @@ fun PanvkForgeScreen(
                     OutlinedTextField(
                         value = ghBranch,
                         onValueChange = { ghBranch = it },
-                        label = { Text("Branch") },
+                        label = { Text(s.branchLabel) },
                         singleLine = true,
                         shape = RoundedCornerShape(11.dp),
                         modifier = Modifier.weight(0.8f)
@@ -621,8 +621,8 @@ fun PanvkForgeScreen(
                 OutlinedTextField(
                     value = ghToken,
                     onValueChange = { ghToken = it },
-                    label = { Text("GitHub Personal Access Token (permissão Actions: Write)") },
-                    placeholder = { Text("ghp_... ou github_pat_...") },
+                    label = { Text(s.ghTokenLabel) },
+                    placeholder = { Text("ghp_... / github_pat_...") },
                     singleLine = true,
                     visualTransformation = if (showToken) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
@@ -638,8 +638,8 @@ fun PanvkForgeScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 ForgeSwitchRow(
-                    title = "Publicar Release Automática (1-Toque)",
-                    subtitle = "Anexa o .adpkg.zip como pré-release para baixar direto no app sem sair da tela.",
+                    title = s.publishReleaseTitle,
+                    subtitle = s.publishReleaseDesc,
                     checked = publishRelease,
                     onCheckedChange = { publishRelease = it }
                 )
@@ -657,7 +657,7 @@ fun PanvkForgeScreen(
                     ) {
                         Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text("Salvar Token", style = MaterialTheme.typography.labelMedium)
+                        Text(s.saveTokenBtn, style = MaterialTheme.typography.labelMedium)
                     }
                     OutlinedButton(
                         onClick = {
@@ -670,11 +670,11 @@ fun PanvkForgeScreen(
                     ) {
                         Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text("Criar Token", style = MaterialTheme.typography.labelMedium)
+                        Text(s.createTokenBtn, style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 GradientActionButton(
-                    text = "Compilar PanVK na Nuvem Agora",
+                    text = s.compileCloudNowBtn,
                     icon = Icons.Rounded.RocketLaunch,
                     brush = InjectorColors.PanvkGradient,
                     contentColor = Color.White,
@@ -695,25 +695,25 @@ fun PanvkForgeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Monitor de Compilações na Nuvem", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                    Text(s.cloudMonitorTitle, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                     TextButton(onClick = onRefreshCloudRuns, enabled = !busy) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Atualizar", style = MaterialTheme.typography.labelSmall)
+                        Text(s.updateBtn, style = MaterialTheme.typography.labelSmall)
                     }
                 }
                 if (cloudRuns.isEmpty()) {
                     Text(
-                        "Nenhuma compilação PanVK Forge registrada ainda neste repositório. Configure sua receita acima e toque em 'Compilar PanVK na Nuvem Agora'.",
+                        s.noCloudRunsYet,
                         color = InjectorColors.TextMuted,
                         style = MaterialTheme.typography.bodySmall
                     )
                 } else {
                     cloudRuns.take(3).forEach { run ->
                         val (statusLabel, statusColor) = when {
-                            run.status != "completed" -> "COMPILANDO..." to InjectorColors.Panvk
-                            run.conclusion == "success" -> "CONCLUÍDO ✓" to InjectorColors.Success
-                            else -> "FALHOU (${run.conclusion})" to InjectorColors.Danger
+                            run.status != "completed" -> s.statusCompiling to InjectorColors.Panvk
+                            run.conclusion == "success" -> s.statusDone to InjectorColors.Success
+                            else -> "${s.statusFailedPrefix} (${run.conclusion})" to InjectorColors.Danger
                         }
                         Column(
                             modifier = Modifier
@@ -739,7 +739,7 @@ fun PanvkForgeScreen(
                                 )
                                 StatusPill(statusLabel, statusColor, leadingDot = true)
                             }
-                            Text("Início UTC: ${run.createdAt}", color = InjectorColors.TextMuted, style = MaterialTheme.typography.labelSmall)
+                            Text("${s.utcStartPrefix}: ${run.createdAt}", color = InjectorColors.TextMuted, style = MaterialTheme.typography.labelSmall)
                             if (run.steps.isNotEmpty()) {
                                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     run.steps.forEach { st ->
@@ -768,7 +768,7 @@ fun PanvkForgeScreen(
                                 ) {
                                     Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(14.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Abrir logs no GitHub", style = MaterialTheme.typography.labelSmall)
+                                    Text(s.openGithubLogs, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
@@ -778,7 +778,7 @@ fun PanvkForgeScreen(
                 // Own compiled PanVK Forge releases ready for 1-tap download!
                 if (ownForgeReleases.isNotEmpty()) {
                     HorizontalDivider(color = InjectorColors.BorderSubtle)
-                    Text("Suas Builds PanVK Compiladas (Download 1-Toque)", color = InjectorColors.PanvkBright, style = MaterialTheme.typography.labelLarge)
+                    Text(s.yourCompiledBuilds, color = InjectorColors.PanvkBright, style = MaterialTheme.typography.labelLarge)
                     ownForgeReleases.forEach { rel ->
                         PanvkReleaseCard(
                             release = rel,
@@ -804,9 +804,9 @@ fun PanvkForgeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Hub Comunitário PanVK (Ao Vivo)", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                        Text(s.communityHubTitle, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Builds reais compiladas dos projetos open-source (sem precisar de token) — 1 toque baixa e importa direto para Drivers!",
+                            s.communityHubDesc,
                             color = InjectorColors.TextMuted,
                             style = MaterialTheme.typography.labelSmall
                         )
@@ -814,7 +814,7 @@ fun PanvkForgeScreen(
                 }
                 if (communityReleases.isEmpty()) {
                     Text(
-                        "Toque em 'Sync' acima para consultar as últimas versões PanVK no GitHub.",
+                        s.communityHubEmpty,
                         color = InjectorColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -1098,7 +1098,7 @@ fun PanvkForgeScreen(
                     OutlinedTextField(
                         value = cmdInput,
                         onValueChange = { cmdInput = it },
-                        placeholder = { Text("$ digite um comando shell (ex: ls, git, meson)...", style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace)) },
+                        placeholder = { Text(s.terminalPlaceholder, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace)) },
                         singleLine = true,
                         enabled = !terminalState.running,
                         shape = RoundedCornerShape(11.dp),
@@ -1129,7 +1129,7 @@ fun PanvkForgeScreen(
                         ),
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Executar", modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = s.executeDesc, modifier = Modifier.size(18.dp))
                     }
                 }
 
@@ -1148,7 +1148,7 @@ fun PanvkForgeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("Driver PanVK Compilado Detectado!", color = InjectorColors.SuccessBright, style = MaterialTheme.typography.labelLarge)
+                            Text(s.compiledDriverDetected, color = InjectorColors.SuccessBright, style = MaterialTheme.typography.labelLarge)
                             Text(zipName, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         FilledTonalButton(
@@ -1160,7 +1160,7 @@ fun PanvkForgeScreen(
                                 contentColor = Color.White
                             )
                         ) {
-                            Text("Importar", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            Text(s.importBtn, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1178,7 +1178,7 @@ fun PanvkForgeScreen(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Rounded.Code, contentDescription = null, tint = InjectorColors.Primary, modifier = Modifier.size(16.dp))
-                        Text("Ver / Exportar Script build_panvk.sh", color = InjectorColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+                        Text(s.viewExportScript, color = InjectorColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
                     }
                     Icon(
                         if (showScriptPreview) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
@@ -1217,7 +1217,7 @@ fun PanvkForgeScreen(
                         ) {
                             Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("Salvar .sh", style = MaterialTheme.typography.labelMedium)
+                            Text(s.saveScriptBtn, style = MaterialTheme.typography.labelMedium)
                         }
                         OutlinedButton(
                             onClick = { onCopyLocalScript(currentRecipe) },
@@ -1227,7 +1227,7 @@ fun PanvkForgeScreen(
                         ) {
                             Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("Copiar .sh", style = MaterialTheme.typography.labelMedium)
+                            Text(s.copyScriptBtn, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }
@@ -1247,9 +1247,9 @@ fun PanvkForgeScreen(
             ) {
                 Icon(Icons.Rounded.Tune, contentDescription = null, tint = InjectorColors.Panvk, modifier = Modifier.size(18.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Tuning Runtime do PanVK (Variáveis Mesa)", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                    Text(s.runtimeTuningTitle, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "Aplique flags PAN_MESA_DEBUG e MESA_VK_* diretamente em todos os apps configurados com PanVK.",
+                        "PAN_MESA_DEBUG · MESA_VK_WSI_PRESENT_MODE · MESA_SHADER_CACHE_DISABLE",
                         color = InjectorColors.TextMuted,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -1258,12 +1258,12 @@ fun PanvkForgeScreen(
 
             ForgeSwitchRow(
                 title = "PAN_I_WANT_A_BROKEN_VULKAN_DRIVER=1",
-                subtitle = "Obrigatório em várias builds PanVK para liberar GPU Mali CSF/Valhall experimentais.",
+                subtitle = s.allowExperimentalDesc,
                 checked = allowExperimental,
                 onCheckedChange = { allowExperimental = it }
             )
 
-            Text("Flags PAN_MESA_DEBUG", color = InjectorColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+            Text("PAN_MESA_DEBUG", color = InjectorColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1280,12 +1280,12 @@ fun PanvkForgeScreen(
                 }
             }
 
-            val wsiOpts = remember {
+            val wsiOpts = remember(s) {
                 listOf(
-                    "auto" to "Automático (App)",
-                    "immediate" to "immediate (Sem V-Sync / Menor Input Lag)",
-                    "mailbox" to "mailbox (Triple Buffer Suave)",
-                    "fifo" to "fifo (V-Sync Travado)"
+                    "auto" to s.wsiAuto,
+                    "immediate" to s.wsiImmediate,
+                    "mailbox" to s.wsiMailbox,
+                    "fifo" to s.wsiFifo
                 )
             }
             SelectorBox(
@@ -1297,8 +1297,8 @@ fun PanvkForgeScreen(
             )
 
             ForgeSwitchRow(
-                title = "Desativar Cache de Shaders (MESA_SHADER_CACHE_DISABLE)",
-                subtitle = "Útil para diagnosticar corrupção de shader cache após trocar de build PanVK.",
+                title = "MESA_SHADER_CACHE_DISABLE=1",
+                subtitle = s.disableShaderCacheDesc,
                 checked = disableShaderCache,
                 onCheckedChange = { disableShaderCache = it }
             )
@@ -1322,7 +1322,7 @@ fun PanvkForgeScreen(
             }
 
             GradientActionButton(
-                text = "Aplicar Tuning em Todos os Apps com PanVK",
+                text = s.applyTuningBtn,
                 icon = Icons.Rounded.AutoFixHigh,
                 brush = InjectorColors.VulkanGradient,
                 contentColor = Color.White,
@@ -1378,6 +1378,7 @@ private fun PanvkReleaseCard(
     busy: Boolean,
     onDownload: () -> Unit
 ) {
+    val s = LocalAppStrings.current
     val sizeMb = String.format(Locale.US, "%.1f MB", release.assetSizeBytes / (1024.0 * 1024.0))
     val borderColor = when {
         release.isFromOwnForge -> InjectorColors.Success.copy(alpha = 0.5f)
@@ -1407,9 +1408,9 @@ private fun PanvkReleaseCard(
                 )
             }
             if (release.isFromOwnForge) {
-                StatusPill("SUA BUILD ✓", InjectorColors.Success)
+                StatusPill(s.yourBuildPill, InjectorColors.Success)
             } else if (release.recommendedForDevice) {
-                StatusPill("IDEAL P/ SUA GPU", InjectorColors.Panvk)
+                StatusPill(s.idealGpuPill, InjectorColors.Panvk)
             }
         }
         Text(
@@ -1431,7 +1432,7 @@ private fun PanvkReleaseCard(
         ) {
             Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Baixar & Importar ($sizeMb)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+            Text("${s.downloadImportPrefix} ($sizeMb)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
         }
     }
 }

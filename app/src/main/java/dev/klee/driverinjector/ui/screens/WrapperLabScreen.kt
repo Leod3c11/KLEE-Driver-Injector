@@ -61,9 +61,9 @@ fun WrapperLabScreen(
 ) {
     val s = LocalAppStrings.current
     // Base target selection ("STOCK" or imported driver ID)
-    val baseOptions = remember(drivers) {
+    val baseOptions = remember(drivers, s) {
         buildList {
-            add("STOCK" to "Driver Nativo do Aparelho (Stock HAL)")
+            add("STOCK" to s.stockDeviceDriver)
             drivers.forEach { add(it.id to "Wrap: ${it.name} (${it.primaryLibName})") }
         }
     }
@@ -77,36 +77,36 @@ fun WrapperLabScreen(
     var selectedFeatures by remember { mutableStateOf<Set<String>>(emptySet()) }
     var autoSeededProfile by remember { mutableStateOf(false) }
 
-    var extFilter by remember { mutableStateOf("Faltantes") }
+    var extFilter by remember { mutableStateOf("MISSING") }
     var extSearchQuery by remember { mutableStateOf("") }
     var showNativeExts by remember { mutableStateOf(false) }
 
     // Overrides & Workarounds
-    val apiChoices = remember {
+    val apiChoices = remember(s) {
         listOf(
-            0 to "Original do Driver",
-            WrapperCatalog.VK_API_1_3_296 to "Forçar Vulkan 1.3.296",
-            WrapperCatalog.VK_API_1_4_303 to "Forçar Vulkan 1.4.303"
+            0 to s.driverOriginal,
+            WrapperCatalog.VK_API_1_3_296 to "${s.forceVulkanPrefix} 1.3.296",
+            WrapperCatalog.VK_API_1_4_303 to "${s.forceVulkanPrefix} 1.4.303"
         )
     }
     var apiOverride by remember { mutableIntStateOf(0) }
 
-    val wsiChoices = remember {
+    val wsiChoices = remember(s) {
         listOf(
-            -1 to "Automático (App)",
-            0 to "IMMEDIATE (Sem V-Sync / Menor Lag)",
-            1 to "MAILBOX (Triple Buffer Suave)",
-            2 to "FIFO (V-Sync Travado)"
+            -1 to s.wsiAuto,
+            0 to s.wsiImmediate,
+            1 to s.wsiMailbox,
+            2 to s.wsiFifo
         )
     }
     var wsiMode by remember { mutableIntStateOf(-1) }
 
-    val spoofChoices = remember {
+    val spoofChoices = remember(s) {
         listOf(
-            "NONE" to "Original da GPU",
+            "NONE" to s.gpuOriginal,
             "ADRENO_740" to "Adreno (TM) 740 (Qualcomm)",
             "MALI_G720" to "Mali-G720-Immortalis MC12 (ARM)",
-            "CUSTOM" to "Nome Personalizado"
+            "CUSTOM" to s.customName
         )
     }
     var spoofPreset by remember { mutableStateOf("NONE") }
@@ -202,10 +202,10 @@ fun WrapperLabScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = InjectorColors.Primary)
-                    Text("Inspecionando driver Vulkan nativo...", color = InjectorColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                    Text(s.inspectingVulkan, color = InjectorColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
                 }
             } else if (!stockProfile.success) {
-                Text("Não foi possível ler o Vulkan nativo: ${stockProfile.error}", color = InjectorColors.Danger, style = MaterialTheme.typography.bodySmall)
+                Text("${s.stockReadErrorPrefix}: ${stockProfile.error}", color = InjectorColors.Danger, style = MaterialTheme.typography.bodySmall)
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -245,10 +245,10 @@ fun WrapperLabScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    HeroStatTile("Extensões", "${stockProfile.extensions.size}", InjectorColors.Primary, Modifier.weight(1f))
+                    HeroStatTile(s.extensionsLabel, "${stockProfile.extensions.size}", InjectorColors.Primary, Modifier.weight(1f))
                     val hasBc = stockProfile.features["textureCompressionBC"] == true
-                    HeroStatTile("BCn (DXT)", if (hasBc) "Nativo ✓" else "Ausente", if (hasBc) InjectorColors.Success else InjectorColors.Warning, Modifier.weight(1f))
-                    HeroStatTile("Sugestões", "${recommendedExts.size + recommendedFeats.size}", InjectorColors.Vulkan, Modifier.weight(1f))
+                    HeroStatTile("BCn (DXT)", if (hasBc) s.nativeOk else s.absentLabel, if (hasBc) InjectorColors.Success else InjectorColors.Warning, Modifier.weight(1f))
+                    HeroStatTile(s.suggestionsLabel, "${recommendedExts.size + recommendedFeats.size}", InjectorColors.Vulkan, Modifier.weight(1f))
                 }
 
                 if (stockProfile.stockHalPath.isNotBlank() || stockProfile.driverInfo.isNotBlank()) {
@@ -275,7 +275,7 @@ fun WrapperLabScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        "Ver todas as ${stockProfile.extensions.size} extensões do driver nativo",
+                        "${s.viewAllNativeExtsPrefix} (${stockProfile.extensions.size})",
                         color = InjectorColors.TextSecondary,
                         style = MaterialTheme.typography.labelMedium
                     )
@@ -310,9 +310,9 @@ fun WrapperLabScreen(
 
         // 2. Base Target & Wrapper Name Card
         InjectorCard(modifier = Modifier.fillMaxWidth()) {
-            Text("Base do Wrapper / Patch", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+            Text(s.wrapperBaseTitle, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
             SelectorBox(
-                label = "Driver Alvo para Envolver (Wrap)",
+                label = s.targetDriverWrapLabel,
                 selectedText = baseOptions.firstOrNull { it.first == selectedBaseId }?.second ?: baseOptions.first().second,
                 options = baseOptions.map { it.second },
                 accent = InjectorColors.Vulkan,
@@ -326,7 +326,7 @@ fun WrapperLabScreen(
                     nameEditedByUser = true
                     wrapperName = it
                 },
-                label = { Text("Nome do Wrapper (.zip)") },
+                label = { Text(s.wrapperNameLabel) },
                 singleLine = true,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -345,9 +345,9 @@ fun WrapperLabScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Extensões Vulkan do Wrapper", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                        Text(s.wrapperExtsTitle, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "${selectedExtensions.size + customExtensions.size} selecionada(s) · ${missingExts.size} de ${WrapperCatalog.EXTENSIONS.size} faltam no seu driver nativo",
+                            "${selectedExtensions.size + customExtensions.size} ${s.selectedExtsUnit} · ${missingExts.size}/${WrapperCatalog.EXTENSIONS.size} ${s.catMissing.lowercase()}",
                             color = InjectorColors.TextMuted,
                             style = MaterialTheme.typography.labelSmall
                         )
@@ -370,7 +370,7 @@ fun WrapperLabScreen(
                             contentColor = InjectorColors.Vulkan
                         )
                     ) {
-                        Text("Sugeridas (${recommendedExts.size})", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        Text("${s.suggestedChip} (${recommendedExts.size})", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                     }
                     FilledTonalButton(
                         onClick = { selectedExtensions = missingExts },
@@ -381,7 +381,7 @@ fun WrapperLabScreen(
                             contentColor = InjectorColors.Primary
                         )
                     ) {
-                        Text("Todas Faltantes (${missingExts.size})", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+                        Text("${s.allMissingChip} (${missingExts.size})", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                     }
                     TextButton(
                         onClick = {
@@ -390,7 +390,7 @@ fun WrapperLabScreen(
                         },
                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                     ) {
-                        Text("Limpar", style = MaterialTheme.typography.labelSmall)
+                        Text(s.clearBtn, style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }
@@ -398,7 +398,7 @@ fun WrapperLabScreen(
             OutlinedTextField(
                 value = extSearchQuery,
                 onValueChange = { extSearchQuery = it },
-                placeholder = { Text("Buscar extensão (ex: dynamic_state, maintenance5, robustness2)...", style = MaterialTheme.typography.labelSmall) },
+                placeholder = { Text(s.searchExtPlaceholder, style = MaterialTheme.typography.labelSmall) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(17.dp)) },
                 trailingIcon = {
                     if (extSearchQuery.isNotEmpty()) {
@@ -413,27 +413,36 @@ fun WrapperLabScreen(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Category Filter Chips
-            val categories = remember { listOf("Faltantes", "Emuladores / DXVK", "Renderização", "Vulkan Moderno", "Performance / WSI", "Todas") }
+            // Category Filter Chips (language-independent keys -> localized display labels)
+            val categories = remember(s) {
+                listOf(
+                    "MISSING" to s.catMissing,
+                    "Emuladores / DXVK" to s.catEmulators,
+                    "Renderização" to s.catRendering,
+                    "Vulkan Moderno" to s.catModernVulkan,
+                    "Performance / WSI" to s.catPerformance,
+                    "ALL" to s.catAll
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                categories.forEach { cat ->
+                categories.forEach { (catKey, catLabel) ->
                     FilterChip(
-                        selected = extFilter == cat,
-                        onClick = { extFilter = cat },
-                        label = { Text(cat, style = MaterialTheme.typography.labelSmall) }
+                        selected = extFilter == catKey,
+                        onClick = { extFilter = catKey },
+                        label = { Text(catLabel, style = MaterialTheme.typography.labelSmall) }
                     )
                 }
             }
 
             val visibleExts = remember(extFilter, extSearchQuery, stockProfile, recommendedExts) {
                 val base = when (extFilter) {
-                    "Faltantes" -> WrapperCatalog.EXTENSIONS.filter {
+                    "MISSING" -> WrapperCatalog.EXTENSIONS.filter {
                         stockProfile?.extensions?.contains(it.name) != true
                     }.sortedByDescending { it.highPriority }
-                    "Todas" -> WrapperCatalog.EXTENSIONS
+                    "ALL" -> WrapperCatalog.EXTENSIONS
                     else -> WrapperCatalog.EXTENSIONS.filter { it.category == extFilter }
                 }
                 val q = extSearchQuery.trim().lowercase()
@@ -492,8 +501,8 @@ fun WrapperLabScreen(
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
                                 when {
-                                    isNative -> StatusPill("Nativo ✓", InjectorColors.Success)
-                                    isSuggested -> StatusPill("Sugerida", InjectorColors.Warning)
+                                    isNative -> StatusPill(s.nativeOk, InjectorColors.Success)
+                                    isSuggested -> StatusPill(s.suggestedPill, InjectorColors.Warning)
                                 }
                             }
                             Text(
@@ -515,7 +524,7 @@ fun WrapperLabScreen(
 
             // Custom Extension Input
             HorizontalDivider(color = InjectorColors.BorderSubtle)
-            Text("Adicionar Extensão Personalizada", color = InjectorColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
+            Text(s.addCustomExtTitle, color = InjectorColors.TextSecondary, style = MaterialTheme.typography.labelMedium)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -524,7 +533,7 @@ fun WrapperLabScreen(
                 OutlinedTextField(
                     value = customExtInput,
                     onValueChange = { customExtInput = it },
-                    placeholder = { Text("Ex: VK_EXT_mesh_shader", style = MaterialTheme.typography.labelSmall) },
+                    placeholder = { Text("VK_EXT_mesh_shader", style = MaterialTheme.typography.labelSmall) },
                     singleLine = true,
                     shape = RoundedCornerShape(11.dp),
                     textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -541,7 +550,7 @@ fun WrapperLabScreen(
                     shape = RoundedCornerShape(11.dp),
                     modifier = Modifier.height(48.dp)
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Adicionar", modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Add, contentDescription = s.addBtn, modifier = Modifier.size(18.dp))
                 }
             }
             if (customExtensions.isNotEmpty()) {
@@ -568,8 +577,8 @@ fun WrapperLabScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Recursos da GPU (Features)", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
-                StatusPill("${selectedFeatures.size} ativo(s)", InjectorColors.Primary)
+                Text(s.gpuFeaturesTitle, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                StatusPill("${selectedFeatures.size} ${s.activeUnit}", InjectorColors.Primary)
             }
 
             Row(
@@ -587,9 +596,9 @@ fun WrapperLabScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Compatibilidade BCn (DXT1–BC7)", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.labelLarge)
+                    Text(s.bcnCompatTitle, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.labelLarge)
                     Text(
-                        "Expõe textureCompressionBC e formatos BC1–BC7 para evitar erro de textura em jogos PC/Switch/DXVK.",
+                        s.bcnCompatDesc,
                         color = InjectorColors.TextMuted,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -635,11 +644,11 @@ fun WrapperLabScreen(
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 Icon(Icons.Rounded.Tune, contentDescription = null, tint = InjectorColors.Primary, modifier = Modifier.size(18.dp))
-                Text("Overrides & Workarounds", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                Text(s.overridesTitle, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
             }
 
             SelectorBox(
-                label = "Versão Vulkan API Reportada",
+                label = s.reportedApiLabel,
                 selectedText = apiChoices.firstOrNull { it.first == apiOverride }?.second ?: apiChoices.first().second,
                 options = apiChoices.map { it.second },
                 accent = InjectorColors.Primary,
@@ -649,7 +658,7 @@ fun WrapperLabScreen(
             )
 
             SelectorBox(
-                label = "Forçar Present Mode (Swapchain WSI)",
+                label = s.forcePresentModeLabel,
                 selectedText = wsiChoices.firstOrNull { it.first == wsiMode }?.second ?: wsiChoices.first().second,
                 options = wsiChoices.map { it.second },
                 accent = InjectorColors.Angle,
@@ -659,7 +668,7 @@ fun WrapperLabScreen(
             )
 
             SelectorBox(
-                label = "GPU Spoof (para jogos com whitelist de GPU)",
+                label = s.gpuSpoofLabel,
                 selectedText = spoofChoices.firstOrNull { it.first == spoofPreset }?.second ?: spoofChoices.first().second,
                 options = spoofChoices.map { it.second },
                 accent = InjectorColors.Vulkan,
@@ -672,8 +681,8 @@ fun WrapperLabScreen(
                 OutlinedTextField(
                     value = customSpoofName,
                     onValueChange = { customSpoofName = it },
-                    label = { Text("Nome da GPU para reportar") },
-                    placeholder = { Text("Ex: Adreno (TM) 750") },
+                    label = { Text(s.gpuNameToReport) },
+                    placeholder = { Text("Adreno (TM) 750") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
@@ -681,20 +690,20 @@ fun WrapperLabScreen(
             }
 
             WrapperSwitchRow(
-                title = "Filtro Seguro vkCreateDevice",
-                subtitle = "Remove extensões/features emuladas ao criar o VkDevice real (evita VK_ERROR_EXTENSION_NOT_PRESENT).",
+                title = s.safeFilterTitle,
+                subtitle = "vkCreateDevice: strip emulated extensions/features (avoids VK_ERROR_EXTENSION_NOT_PRESENT).",
                 checked = stripUnsupported,
                 onCheckedChange = { stripUnsupported = it }
             )
             WrapperSwitchRow(
-                title = "Stubs Seguros de Entry-Points",
-                subtitle = "Fornece funções no-op seguras para chamadas de extensões emuladas (evita crash SIGSEGV).",
+                title = s.safeShimsTitle,
+                subtitle = s.safeShimsDesc,
                 checked = safeShims,
                 onCheckedChange = { safeShims = it }
             )
             WrapperSwitchRow(
-                title = "Anisotropia 16x",
-                subtitle = "Garante maxSamplerAnisotropy >= 16x nos limites da GPU.",
+                title = s.aniso16xTitle,
+                subtitle = s.aniso16xDesc,
                 checked = clampAnisotropy,
                 onCheckedChange = { clampAnisotropy = it }
             )
@@ -703,7 +712,7 @@ fun WrapperLabScreen(
         // 6. Build Wrapper CTA
         val totalExts = selectedExtensions.size + customExtensions.size
         GradientActionButton(
-            text = "Gerar Wrapper (.zip) · +$totalExts exts · +${selectedFeatures.size} feats",
+            text = "${s.buildWrapperBtn} · +$totalExts / +${selectedFeatures.size}",
             icon = Icons.Rounded.Build,
             brush = InjectorColors.VulkanGradient,
             contentColor = Color.White,
@@ -717,7 +726,11 @@ fun WrapperLabScreen(
                     "CUSTOM" -> customSpoofName.trim() to 0
                     else -> "" to 0
                 }
-                val apiLabel = apiChoices.firstOrNull { it.first == apiOverride }?.second ?: ""
+                val apiVerLabel = when (apiOverride) {
+                    WrapperCatalog.VK_API_1_3_296 -> "1.3.296"
+                    WrapperCatalog.VK_API_1_4_303 -> "1.4.303"
+                    else -> ""
+                }
                 onBuildWrapper(
                     WrapperBuildConfig(
                         wrapperName = wrapperName.trim(),
@@ -727,7 +740,7 @@ fun WrapperLabScreen(
                         customExtensions = customExtensions,
                         selectedFeatures = selectedFeatures,
                         apiVersionOverride = apiOverride,
-                        apiVersionLabel = apiLabel.removePrefix("Forçar Vulkan ").trim(),
+                        apiVersionLabel = apiVerLabel,
                         wsiPresentMode = wsiMode,
                         bcnCompat = bcnCompat,
                         clampAnisotropy = clampAnisotropy,
@@ -754,18 +767,18 @@ fun WrapperLabScreen(
                 ) {
                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = InjectorColors.Success, modifier = Modifier.size(20.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Wrapper Pronto & Importado!", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                        Text(s.wrapperReadyTitle, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                         Text(lastWrapperResult.importedDriver.name, color = InjectorColors.SuccessBright, style = MaterialTheme.typography.labelMedium)
                     }
-                    StatusPill("+${lastWrapperResult.totalExtensionsAdded} exts", InjectorColors.Vulkan)
+                    StatusPill("+${lastWrapperResult.totalExtensionsAdded}", InjectorColors.Vulkan)
                 }
                 Text(
-                    "Binário ARM64 ELF verificado (${lastWrapperResult.embeddedPayloadBytes} bytes gravados no slot .data) · Salvo em ${lastWrapperResult.downloadsHint} e já disponível na lista de Drivers.",
+                    "ARM64 ELF ✓ (${lastWrapperResult.embeddedPayloadBytes} B .data) · ${lastWrapperResult.downloadsHint}",
                     color = InjectorColors.TextSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
                 GradientActionButton(
-                    text = "Testar Wrapper Agora (Probe Nativo)",
+                    text = s.testWrapperBtn,
                     icon = Icons.Rounded.Science,
                     brush = InjectorColors.SuccessGradient,
                     contentColor = Color.White,
@@ -815,11 +828,11 @@ fun WrapperLabScreen(
                             tint = accent,
                             modifier = Modifier.size(18.dp)
                         )
-                        Text("Resultado do Teste do Wrapper", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                        Text(s.wrapperTestResultTitle, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                     }
                     if (probeResult.success) {
                         StatusPill(
-                            if (wrapperTagActive) "WRAPPER ATIVO ✓" else "CARREGADO",
+                            if (wrapperTagActive) s.wrapperActivePill else s.loadedPill,
                             if (wrapperTagActive) InjectorColors.Success else InjectorColors.Warning,
                             leadingDot = true
                         )
@@ -834,7 +847,7 @@ fun WrapperLabScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             HeroStatTile(
-                                label = "Extensões",
+                                label = s.extensionsLabel,
                                 value = "${stockProfile.extensions.size} → ${probeResult.extensionCount} ($deltaSign)",
                                 accent = if (extDelta > 0) InjectorColors.Success else InjectorColors.Primary,
                                 modifier = Modifier.weight(1f)
@@ -852,7 +865,7 @@ fun WrapperLabScreen(
                         }
                     }
                     Text(
-                        "GPU: ${probeResult.deviceName}\nVulkan API: ${probeResult.apiVersion} · ${probeResult.extensionCount} extensões\nDriver: ${probeResult.driverName} (${probeResult.driverInfo}) · ${probeResult.elapsedMs}ms",
+                        "GPU: ${probeResult.deviceName}\nVulkan API: ${probeResult.apiVersion} · ${probeResult.extensionCount} ${s.extensionsLabel}\nDriver: ${probeResult.driverName} (${probeResult.driverInfo}) · ${probeResult.elapsedMs}ms",
                         color = InjectorColors.TextPrimary,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -868,7 +881,7 @@ fun WrapperLabScreen(
                                 .padding(9.dp)
                         ) {
                             Text(
-                                "Confirmadas no Vulkan (+${newlyAddedExts.size}):\n" + newlyAddedExts.joinToString("\n") { "✓ $it" },
+                                "${s.confirmedInVulkan} (+${newlyAddedExts.size}):\n" + newlyAddedExts.joinToString("\n") { "✓ $it" },
                                 color = InjectorColors.SuccessBright,
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace)
                             )
@@ -882,7 +895,7 @@ fun WrapperLabScreen(
                         )
                     }
                 } else {
-                    Text("Erro: ${probeResult.error}", color = InjectorColors.Danger, style = MaterialTheme.typography.bodySmall)
+                    Text("${s.errorPill}: ${probeResult.error}", color = InjectorColors.Danger, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

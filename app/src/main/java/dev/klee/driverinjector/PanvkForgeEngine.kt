@@ -699,7 +699,7 @@ object PanvkForgeEngine {
             readTimeout = 20_000
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-            setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.6")
+            setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.7")
             if (!token.isNullOrBlank()) {
                 setRequestProperty("Authorization", "Bearer $token")
             }

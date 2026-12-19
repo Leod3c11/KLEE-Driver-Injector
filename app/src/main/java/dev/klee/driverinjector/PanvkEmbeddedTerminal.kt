@@ -907,7 +907,7 @@ class PanvkEmbeddedTerminal(
             val conn = (URL(UBUNTU_SUMS_URL).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
                 readTimeout = 10_000
-                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.6")
+                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.7")
             }
             try {
                 if (conn.responseCode in 200..299) {
@@ -935,7 +935,7 @@ class PanvkEmbeddedTerminal(
                 instanceFollowRedirects = false
                 connectTimeout = 20_000
                 readTimeout = 60_000
-                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.6")
+                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.7")
             }
             val code = conn.responseCode
             if (code in 301..308) {

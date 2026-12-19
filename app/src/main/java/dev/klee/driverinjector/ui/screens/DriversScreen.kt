@@ -156,7 +156,7 @@ fun DriversScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                "Probe AdrenoTools Nativo",
+                                s.probeCardTitle,
                                 color = InjectorColors.TextPrimary,
                                 style = MaterialTheme.typography.titleSmall
                             )
@@ -169,7 +169,7 @@ fun DriversScreen(
                             )
                         }
                     }
-                    StatusPill(if (probeResult.success) "${probeResult.elapsedMs}ms" else "ERRO", accent, leadingDot = true)
+                    StatusPill(if (probeResult.success) "${probeResult.elapsedMs}ms" else s.errorPill, accent, leadingDot = true)
                 }
 
                 if (probeResult.success) {
@@ -178,7 +178,7 @@ fun DriversScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         HeroStatTile("Vulkan API", probeResult.apiVersion, InjectorColors.Success, Modifier.weight(1f))
-                        HeroStatTile("Extensões", "${probeResult.extensionCount}", InjectorColors.Primary, Modifier.weight(1f))
+                        HeroStatTile(s.extensionsLabel, "${probeResult.extensionCount}", InjectorColors.Primary, Modifier.weight(1f))
                     }
                     Box(
                         modifier = Modifier
@@ -195,7 +195,7 @@ fun DriversScreen(
                         )
                     }
                 } else {
-                    Text("Falhou: ${probeResult.error}", color = InjectorColors.Danger, style = MaterialTheme.typography.bodySmall)
+                    Text("${s.probeFailedPrefix} ${probeResult.error}", color = InjectorColors.Danger, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -206,11 +206,11 @@ fun DriversScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                "Biblioteca de Drivers",
+                s.driversLibraryTitle,
                 color = InjectorColors.TextSecondary,
                 style = MaterialTheme.typography.labelLarge
             )
-            StatusPill("${drivers.size} importado(s)", InjectorColors.Vulkan)
+            StatusPill("${drivers.size} ${s.importedUnit}", InjectorColors.Vulkan)
         }
 
         if (drivers.isEmpty()) {

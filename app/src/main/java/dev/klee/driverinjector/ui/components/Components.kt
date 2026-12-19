@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import dev.klee.driverinjector.UiFeedback
 import dev.klee.driverinjector.VulkanLoadStatus
 import dev.klee.driverinjector.VulkanVerificationResult
+import dev.klee.driverinjector.i18n.LocalAppStrings
 import dev.klee.driverinjector.ui.theme.InjectorColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -445,6 +446,7 @@ fun FeedbackBanner(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val s = LocalAppStrings.current
     val accent = if (feedback.isError) InjectorColors.Danger else InjectorColors.Success
     Row(
         modifier = modifier
@@ -478,13 +480,14 @@ fun FeedbackBanner(
             modifier = Modifier.weight(1f)
         )
         IconButton(onClick = onDismiss, modifier = Modifier.size(26.dp)) {
-            Icon(Icons.Rounded.Close, contentDescription = "Fechar", tint = InjectorColors.TextMuted, modifier = Modifier.size(16.dp))
+            Icon(Icons.Rounded.Close, contentDescription = s.closeBtn, tint = InjectorColors.TextMuted, modifier = Modifier.size(16.dp))
         }
     }
 }
 
 @Composable
 fun VerificationCard(result: VulkanVerificationResult) {
+    val s = LocalAppStrings.current
     val accent = when (result.status) {
         VulkanLoadStatus.LOADED_CUSTOM -> InjectorColors.Success
         VulkanLoadStatus.CHECKING -> InjectorColors.Primary
@@ -527,7 +530,7 @@ fun VerificationCard(result: VulkanVerificationResult) {
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "Verificação · ${result.appLabel}",
+                        "${s.verificationPrefix} · ${result.appLabel}",
                         color = InjectorColors.TextPrimary,
                         style = MaterialTheme.typography.titleSmall,
                         maxLines = 1,
@@ -555,7 +558,7 @@ fun VerificationCard(result: VulkanVerificationResult) {
                     .padding(horizontal = 10.dp, vertical = 7.dp)
             ) {
                 Text(
-                    "Mapas (${result.matchedMaps.size}): ${result.matchedMaps.take(4).joinToString(" · ") { it.substringAfterLast('/') }}",
+                    "${s.mapsLabel} (${result.matchedMaps.size}): ${result.matchedMaps.take(4).joinToString(" · ") { it.substringAfterLast('/') }}",
                     color = InjectorColors.TextSecondary,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 2,
