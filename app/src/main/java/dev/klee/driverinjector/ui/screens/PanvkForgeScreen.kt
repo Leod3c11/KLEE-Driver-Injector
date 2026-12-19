@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDownload
@@ -34,7 +35,6 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RocketLaunch
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material.icons.rounded.Tune
@@ -98,7 +98,7 @@ fun PanvkForgeScreen(
     onSetTerminalUseRoot: (Boolean) -> Unit,
     onRunTerminalCommand: (String) -> Unit,
     onRunTerminalAudit: () -> Unit,
-    onRunTerminalInstallNdk: () -> Unit,
+    onRunTerminalAutoSetup: () -> Unit,
     onRunTerminalBuildPanvk: (PanvkBuildRecipe) -> Unit,
     onStopTerminalProcess: () -> Unit,
     onClearTerminal: () -> Unit,
@@ -861,11 +861,12 @@ fun PanvkForgeScreen(
                     ) {
                         Icon(Icons.Rounded.Terminal, contentDescription = null, tint = InjectorColors.Panvk, modifier = Modifier.size(19.dp))
                         Column {
-                            Text("Terminal Integrado ARM64", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
+                            Text("Compilador Local Automático", color = InjectorColors.TextPrimary, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                if (terminalState.running) "Executando: ${terminalState.activeLabel}"
-                                else "Exclusivo no app · ${if (terminalState.useRootShell) "Root (su)" else "Sandbox (/system/bin/sh)"}",
-                                color = InjectorColors.TextMuted,
+                                if (terminalState.running) terminalState.activeLabel.ifBlank { "Executando..." }
+                                else if (terminalState.envReady) "Ubuntu 24.04 ARM64 + LLVM 18 + NDK r30 prontos ✓"
+                                else "100% automático no app · 2 passos (baixar → compilar)",
+                                color = if (terminalState.envReady && !terminalState.running) InjectorColors.SuccessBright else InjectorColors.TextMuted,
                                 style = MaterialTheme.typography.labelSmall,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -875,9 +876,8 @@ fun PanvkForgeScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         val (pillTxt, pillCol) = when {
                             terminalState.running -> "RODANDO" to InjectorColors.Panvk
-                            terminalState.lastExitCode == 0 -> "OK (0)" to InjectorColors.Success
-                            terminalState.lastExitCode != null -> "EXIT ${terminalState.lastExitCode}" to InjectorColors.Danger
-                            else -> "PRONTO" to InjectorColors.Primary
+                            terminalState.envReady -> "AMBIENTE PRONTO" to InjectorColors.Success
+                            else -> "NÃO INSTALADO" to InjectorColors.Warning
                         }
                         StatusPill(pillTxt, pillCol, leadingDot = true)
                         IconButton(onClick = onCopyTerminalOutput, modifier = Modifier.size(30.dp)) {
@@ -889,36 +889,40 @@ fun PanvkForgeScreen(
                     }
                 }
 
-                // Environment Chips (Root vs Sandbox, NDK ARM64, Toolchain)
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (hasRoot) {
-                        FilterChip(
-                            selected = terminalState.useRootShell,
-                            onClick = { onSetTerminalUseRoot(true) },
-                            enabled = !terminalState.running,
-                            label = { Text("Root + Toolchain", style = MaterialTheme.typography.labelSmall) }
+                // Live Download / Setup Progress Bar (during Step 1)
+                if (terminalState.running && terminalState.setupProgressPercent != null) {
+                    val pct = terminalState.setupProgressPercent.coerceIn(0, 100)
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                terminalState.activeLabel.ifBlank { "Preparando ambiente..." },
+                                color = InjectorColors.Primary,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                "$pct%",
+                                color = InjectorColors.PanvkBright,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { pct / 100f },
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(4.dp)),
+                            color = InjectorColors.Panvk,
+                            trackColor = InjectorColors.Surface
                         )
-                    }
-                    FilterChip(
-                        selected = !terminalState.useRootShell,
-                        onClick = { onSetTerminalUseRoot(false) },
-                        enabled = !terminalState.running,
-                        label = { Text("Sandbox App", style = MaterialTheme.typography.labelSmall) }
-                    )
-                    StatusPill(
-                        if (terminalState.ndkArm64Detected) "NDK ARM64 ✓" else "NDK Ausente",
-                        if (terminalState.ndkArm64Detected) InjectorColors.Success else InjectorColors.Warning
-                    )
-                    if (terminalState.termuxToolchainDetected) {
-                        StatusPill("Toolchain ARM64 ✓", InjectorColors.Primary)
                     }
                 }
 
-                // Primary Terminal Build CTA or Stop (Ctrl+C)
+                // 2-STEP AUTOMATIC WORKFLOW PANEL (or Stop button when running)
                 if (terminalState.running) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -938,22 +942,92 @@ fun PanvkForgeScreen(
                         }
                     }
                 } else {
-                    GradientActionButton(
-                        text = "Compilar PanVK Aqui no Terminal",
-                        icon = Icons.Rounded.PlayArrow,
-                        brush = InjectorColors.PanvkGradient,
-                        contentColor = Color.White,
-                        enabled = !busy,
-                        onClick = { onRunTerminalBuildPanvk(currentRecipe) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // PASSO 1: Download & Install Ubuntu 24.04 ARM64 + LLVM 18 + Meson + Ninja + NDK r30
+                        if (!terminalState.envReady) {
+                            GradientActionButton(
+                                text = "1. Baixar e Preparar Ambiente Automático",
+                                icon = Icons.Rounded.Download,
+                                brush = InjectorColors.PrimaryGradient,
+                                contentColor = Color.White,
+                                enabled = !busy,
+                                onClick = onRunTerminalAutoSetup,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                "Baixa e instala automaticamente Ubuntu 24.04 ARM64 (~30 MB), Clang/LLVM 18, Meson, Ninja, Glslang e Android NDK r30 ARM64 (~160 MB) direto no aparelho.",
+                                color = InjectorColors.TextMuted,
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(InjectorColors.Success.copy(alpha = 0.12f))
+                                    .border(1.dp, InjectorColors.Success.copy(alpha = 0.4f), RoundedCornerShape(11.dp))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = InjectorColors.Success, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        "1. Ambiente Ubuntu ARM64 + NDK r30 Pronto",
+                                        color = InjectorColors.SuccessBright,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                TextButton(
+                                    onClick = onRunTerminalAutoSetup,
+                                    enabled = !busy,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                                ) {
+                                    Text("Atualizar", style = MaterialTheme.typography.labelSmall, color = InjectorColors.Primary)
+                                }
+                            }
+                        }
+
+                        // PASSO 2: Start PanVK Compilation + Auto-Import into Drivers
+                        GradientActionButton(
+                            text = "2. Começar a Compilar PanVK",
+                            icon = Icons.Rounded.PlayArrow,
+                            brush = InjectorColors.PanvkGradient,
+                            contentColor = Color.White,
+                            enabled = !busy,
+                            onClick = { onRunTerminalBuildPanvk(currentRecipe) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
 
-                // Setup & Quick Shell Action Chips
+                // Environment Mode & Quick Diagnostic Shell Chips
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (hasRoot) {
+                        FilterChip(
+                            selected = terminalState.useRootShell,
+                            onClick = { onSetTerminalUseRoot(true) },
+                            enabled = !terminalState.running,
+                            label = { Text("Ubuntu Chroot (Root)", style = MaterialTheme.typography.labelSmall) }
+                        )
+                    }
+                    FilterChip(
+                        selected = !terminalState.useRootShell,
+                        onClick = { onSetTerminalUseRoot(false) },
+                        enabled = !terminalState.running,
+                        label = { Text("Sandbox App", style = MaterialTheme.typography.labelSmall) }
+                    )
                     FilledTonalButton(
                         onClick = onRunTerminalAudit,
                         enabled = !terminalState.running,
@@ -966,21 +1040,7 @@ fun PanvkForgeScreen(
                     ) {
                         Text("Checar Ambiente", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                     }
-                    FilledTonalButton(
-                        onClick = onRunTerminalInstallNdk,
-                        enabled = !terminalState.running,
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = InjectorColors.Panvk.copy(alpha = 0.18f),
-                            contentColor = InjectorColors.PanvkBright
-                        )
-                    ) {
-                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(14.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Baixar NDK r30 ARM64", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
-                    }
-                    listOf("ls -la", "clang --version", "meson --version", "git --version", "df -h .", "ls -l /dev/mali0").forEach { quickCmd ->
+                    listOf("ls -la", "clang --version", "meson --version", "git --version", "df -h /").forEach { quickCmd ->
                         AssistChip(
                             onClick = { onRunTerminalCommand(quickCmd) },
                             enabled = !terminalState.running,
@@ -1064,7 +1124,7 @@ fun PanvkForgeScreen(
                         ),
                         modifier = Modifier.height(48.dp)
                     ) {
-                        Icon(Icons.Rounded.Send, contentDescription = "Executar", modifier = Modifier.size(18.dp))
+                        Icon(Icons.AutoMirrored.Rounded.Send, contentDescription = "Executar", modifier = Modifier.size(18.dp))
                     }
                 }
 

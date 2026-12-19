@@ -437,8 +437,8 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         embeddedTerminal.runEnvironmentAudit()
     }
 
-    fun runTerminalInstallNdk() {
-        embeddedTerminal.runInstallArm64Ndk()
+    fun runTerminalAutoSetup() {
+        embeddedTerminal.runAutoSetupEnvironment(_systemStatus.value.hasRoot)
     }
 
     fun runTerminalBuildPanvk(recipe: PanvkBuildRecipe) {

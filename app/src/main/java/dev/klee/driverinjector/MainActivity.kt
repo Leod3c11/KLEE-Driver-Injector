@@ -284,7 +284,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                                 onSetTerminalUseRoot = vm::setTerminalUseRoot,
                                 onRunTerminalCommand = vm::runTerminalCommand,
                                 onRunTerminalAudit = vm::runTerminalAudit,
-                                onRunTerminalInstallNdk = vm::runTerminalInstallNdk,
+                                onRunTerminalAutoSetup = vm::runTerminalAutoSetup,
                                 onRunTerminalBuildPanvk = vm::runTerminalBuildPanvk,
                                 onStopTerminalProcess = vm::stopTerminalProcess,
                                 onClearTerminal = vm::clearTerminal,
