@@ -311,17 +311,24 @@ object DriverInjectorEngine {
                 signedList.add(signedSplit)
             }
 
+            onProgress("Protegendo dados do jogo (Data/OBB/Media/Interno) no Cofre KLEE...")
+            val vaultBak = GameDataVault.backupGameDataRoot(packageName, shell)
+
             onProgress("Instalando APK injetado (${signedList.size} arquivo(s))...")
             val installRes = installApkSetViaRoot(packageName, signedList, uninstallFirst = true, shell = shell)
             if (!installRes.success) {
-                onProgress("Falha na instalação; restaurando backup original...")
+                onProgress("Falha na instalação; restaurando backup original e dados...")
                 val rollbackApks = shell.runReadOnly("ls -1 '$backupOrigDir'/*.apk 2>/dev/null").stdout
                     .map { it.trim() }.filter { it.endsWith(".apk") }
                 if (rollbackApks.isNotEmpty()) {
                     installRemoteApkPathsViaRoot(packageName, rollbackApks, uninstallFirst = false, shell = shell)
                 }
+                GameDataVault.restoreGameDataRoot(packageName, shell)
                 error("Falha ao instalar APK modificado: ${installRes.combinedOutput()}")
             }
+
+            onProgress("Realocando dados do jogo de volta no lugar original...")
+            val vaultRest = GameDataVault.restoreGameDataRoot(packageName, shell)
 
             shell.runRoot(
                 "printf 'patched=%s|dex=%s|libs=%s\\n' \"\$(date +%s)\" '${patchInfo.dexEntryName}' '${patchInfo.injectedLibsCount}' > '$BACKUP_ROOT/$packageName/patched.flag'"
@@ -330,8 +337,9 @@ object DriverInjectorEngine {
             onProgress("Configurando driver Vulkan no app...")
             val stageRes = stageDriverConfigRoot(packageName, driver, envVars, shell)
             val sigTag = if (preserveOriginalSignature && patchInfo.originalSignature != null) " + Assinatura Original salva" else ""
+            val dataTag = if (vaultBak.movedCount > 0 || vaultRest.movedCount > 0) " · Dados preservados ✓" else ""
             return RootPatchOutcome(
-                message = "OK Injetado em $packageName (${patchInfo.dexEntryName} + ${patchInfo.injectedLibsCount} libs$sigTag em ${patchInfo.elapsedMs}ms) · $stageRes",
+                message = "OK Injetado em $packageName (${patchInfo.dexEntryName} + ${patchInfo.injectedLibsCount} libs$sigTag em ${patchInfo.elapsedMs}ms$dataTag) · $stageRes",
                 originalSignature = patchInfo.originalSignature
             )
         } finally {
@@ -348,12 +356,22 @@ object DriverInjectorEngine {
             .map { it.trim() }.filter { it.endsWith(".apk") }
         if (origPaths.isEmpty()) error("Nenhum backup original encontrado para $packageName.")
 
+        onProgress("Protegendo dados do jogo no Cofre KLEE...")
+        val vaultBak = GameDataVault.backupGameDataRoot(packageName, shell)
+
         onProgress("Restaurando ${origPaths.size} APK(s) original(is) de $packageName...")
         val res = installRemoteApkPathsViaRoot(packageName, origPaths, uninstallFirst = true, shell = shell)
-        if (!res.success) error("Falha ao restaurar original: ${res.combinedOutput()}")
+        if (!res.success) {
+            GameDataVault.restoreGameDataRoot(packageName, shell)
+            error("Falha ao restaurar original: ${res.combinedOutput()}")
+        }
+
+        onProgress("Realocando dados do jogo de volta no lugar original...")
+        val vaultRest = GameDataVault.restoreGameDataRoot(packageName, shell)
 
         shell.runRoot("rm -f '$BACKUP_ROOT/$packageName/patched.flag' '$TMP_CFG_ROOT/$packageName/config.json' 2>/dev/null || true")
-        return "OK APK original de $packageName restaurado com sucesso!"
+        val dataTag = if (vaultBak.movedCount > 0 || vaultRest.movedCount > 0) " (dados preservados ✓)" else ""
+        return "OK APK original de $packageName restaurado com sucesso$dataTag!"
     }
 
     // ---------- No-Root / Shizuku Mode: Embed Driver + Env Vars in APK ----------
@@ -845,9 +863,12 @@ object DriverInjectorEngine {
         require(packageName.matches(PKG_REGEX)) { "Pacote inválido." }
         if (apkFiles.isEmpty()) error("Nenhum APK para instalar.")
         if (!shell.rootCheck()) error("Root necessário para instalação silenciosa.")
+        val vaultBak = if (uninstallFirst) GameDataVault.backupGameDataRoot(packageName, shell) else null
         val res = installRemoteApkPathsViaRunner(packageName, apkFiles.map { it.absolutePath }, uninstallFirst, shell::runRoot)
+        val vaultRest = if (uninstallFirst) GameDataVault.restoreGameDataRoot(packageName, shell) else null
+        val dataTag = if ((vaultBak?.movedCount ?: 0) > 0 || (vaultRest?.movedCount ?: 0) > 0) " (dados preservados ✓)" else ""
         return if (res.success) {
-            "OK $packageName instalado (${apkFiles.size} APK(s)) via Root!"
+            "OK $packageName instalado (${apkFiles.size} APK(s)) via Root$dataTag!"
         } else {
             "Erro na instalação via Root: ${res.combinedOutput()}"
         }
@@ -1029,7 +1050,7 @@ object DriverInjectorEngine {
         lastVerification: VulkanVerificationResult?,
         logs: List<ActionLogEntry>
     ): String = buildString {
-        appendLine("=== KLEE Driver Injector v1.6.4 - Relatório de Diagnóstico ===")
+        appendLine("=== KLEE Driver Injector v1.6.5 - Relatório de Diagnóstico ===")
         appendLine("Dispositivo: ${status.deviceModel} (${status.hardwareSoc})")
         appendLine("Sistema: ${status.androidVersion}")
         appendLine("Modo: ${status.rootDetail}")
@@ -1079,7 +1100,7 @@ object DriverInjectorEngine {
         logs.forEach { l ->
             appendLine("[${if (l.isError) "ERR" else "OK "} ${l.timestamp}] ${l.action} => ${l.detail}")
         }
-        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.6.4 ===")
+        appendLine("=== FIM DO LOG KLEE DRIVER INJECTOR v1.6.5 ===")
     }
 
     // ---------- Internal Privileged Install Helpers (Root) ----------

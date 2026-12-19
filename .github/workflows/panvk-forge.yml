@@ -107,7 +107,7 @@ jobs:
             bison flex glslang-tools spirv-tools \
             clang llvm-dev libclang-dev libclc-18-dev libllvmspirvlib-18-dev \
             libelf-dev libzstd-dev zlib1g-dev libexpat1-dev libxml2-dev
-          sudo python3 -m pip install --break-system-packages --no-cache-dir --upgrade \
+          sudo python3 -m pip install --break-system-packages --ignore-installed --no-cache-dir --upgrade \
             meson ninja mako pyyaml packaging
           hash -r
           meson --version

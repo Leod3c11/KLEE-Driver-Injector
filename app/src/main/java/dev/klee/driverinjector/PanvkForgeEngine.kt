@@ -538,7 +538,7 @@ object PanvkForgeEngine {
             appendLine("NEED_PIP_UPGRADE=\"\$(python3 -c 'import sys; v=tuple(int(x) for x in sys.argv[1].split(\".\")[:3] if x.isdigit()); print(\"1\" if v < (1,7,0) else \"0\")' \"\$MESON_VER\" 2>/dev/null || echo 1)\"")
             appendLine("if [ \"\$NEED_PIP_UPGRADE\" = \"1\" ] || ! python3 -c 'import mako, yaml, packaging' >/dev/null 2>&1; then")
             appendLine("  echo \"[PanVK Forge] Atualizando Meson (\$MESON_VER -> >= 1.7.0), Ninja, Mako, PyYAML e Packaging...\"")
-            appendLine("  \$SUDO python3 -m pip install --break-system-packages --no-cache-dir --upgrade meson ninja mako pyyaml packaging")
+            appendLine("  \$SUDO python3 -m pip install --break-system-packages --ignore-installed --no-cache-dir --upgrade meson ninja mako pyyaml packaging")
             appendLine("  hash -r")
             appendLine("fi")
             appendLine("echo \"[PanVK Forge] Toolchain verificado: meson \$(meson --version) · ninja \$(ninja --version) · \$(clang --version | head -n1)\"")
@@ -699,7 +699,7 @@ object PanvkForgeEngine {
             readTimeout = 20_000
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-            setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.4")
+            setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.5")
             if (!token.isNullOrBlank()) {
                 setRequestProperty("Authorization", "Bearer $token")
             }

@@ -76,6 +76,7 @@ fun AppsScreen(
     installedRulePackages: Set<String>,
     installedEmbeddedStatus: Map<String, dev.klee.driverinjector.patcher.ApkPatcherEngine.InstalledEmbeddedStatus>,
     rootBackupPackages: Set<String>,
+    gameDataVaults: Map<String, dev.klee.driverinjector.GameDataVaultStatus>,
     noRootBundles: Map<String, NoRootPatchedBundle>,
     externalPreview: ExternalArchivePreview?,
     externalBundle: NoRootPatchedBundle?,
@@ -96,6 +97,8 @@ fun AppsScreen(
     onBuildNoRootApk: (AppDriverRule) -> Unit,
     onInstallNoRootApk: (String) -> Unit,
     onUninstallOriginal: (String) -> Unit,
+    onBackupGameData: (String) -> Unit,
+    onRestoreGameData: (String) -> Unit,
     onCopyAdbAngle: (String, Boolean) -> Unit,
     onInspectExternalArchive: (Uri) -> Unit,
     onDismissExternalPreview: () -> Unit,
@@ -131,7 +134,7 @@ fun AppsScreen(
         SectionHeader(
             title = "KLEE Injector",
             subtitle = "PanVK Forge · Wrapper Lab · Sem Zygisk",
-            badge = "v1.6.4",
+            badge = "v1.6.5",
             icon = Icons.Rounded.Memory,
             iconAccent = modeAccent
         )
@@ -551,6 +554,48 @@ fun AppsScreen(
                         if (rule.envVars.isNotEmpty()) StatusPill("ENV · ${rule.envVars.size}", InjectorColors.Primary)
                     }
 
+                    val vault = gameDataVaults[rule.packageName]
+                    if (vault != null && vault.hasVaultData) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(InjectorColors.Success.copy(alpha = 0.13f))
+                                .border(1.dp, InjectorColors.Success.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    "🛡 Dados Protegidos no Cofre KLEE",
+                                    color = InjectorColors.SuccessBright,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    "${vault.summaryLabel()} · ${vault.vaultPath} (realoca automático ao instalar)",
+                                    color = InjectorColors.TextSecondary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            FilledTonalButton(
+                                onClick = { onRestoreGameData(rule.packageName) },
+                                enabled = !busy,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = InjectorColors.Success,
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Text("Realocar", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
                     if (effectiveRoot) {
                         // Root Mode Actions
                         Row(
@@ -627,7 +672,7 @@ fun AppsScreen(
                             }
                         }
                     } else {
-                        // Shizuku / No-Root Mode Actions
+                        // No-Root Mode Actions
                         if (isPatched && needsNoRootRebuild && bundle == null) {
                             Text(
                                 "⚠ Você alterou o driver, variáveis ou assinatura. Gere e instale o APK abaixo para aplicar no app.",
@@ -672,9 +717,9 @@ fun AppsScreen(
 
                                 Text(
                                     when {
-                                        needsUninstallFirst -> "⚠ Passo 1: desinstale o original antes de instalar (assinatura diferente)."
+                                        needsUninstallFirst -> "🛡 Passo 1 move os dados do jogo (Data/OBB/Media) p/ o Cofre KLEE antes de desinstalar e o Passo 2 realoca tudo de volta!"
                                         isPatched -> "✓ Assinatura KLEE já presente — toque direto em '2. Instalar'."
-                                        else -> "✓ Original removido! Toque em '2. Instalar'."
+                                        else -> "✓ Original removido! Toque em '2. Instalar' para instalar e realocar seus dados."
                                     },
                                     color = if (needsUninstallFirst) InjectorColors.Warning else InjectorColors.SuccessBright,
                                     style = MaterialTheme.typography.labelSmall
@@ -687,24 +732,26 @@ fun AppsScreen(
                                         Button(
                                             onClick = { onUninstallOriginal(rule.packageName) },
                                             enabled = !busy,
-                                            modifier = Modifier.weight(1f).height(40.dp),
+                                            modifier = Modifier.weight(1.25f).height(40.dp),
                                             shape = RoundedCornerShape(11.dp),
+                                            contentPadding = PaddingValues(horizontal = 8.dp),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = InjectorColors.Warning,
                                                 contentColor = Color.Black
                                             )
                                         ) {
-                                            Text("1. Desinstalar", fontWeight = FontWeight.Bold, maxLines = 1)
+                                            Text("1. Proteger & Remover", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                         }
                                         OutlinedButton(
                                             onClick = { onInstallNoRootApk(rule.packageName) },
                                             enabled = !busy,
-                                            modifier = Modifier.weight(1f).height(40.dp),
-                                            shape = RoundedCornerShape(11.dp)
+                                            modifier = Modifier.weight(0.95f).height(40.dp),
+                                            shape = RoundedCornerShape(11.dp),
+                                            contentPadding = PaddingValues(horizontal = 8.dp)
                                         ) {
-                                            Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(15.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text("2. Instalar", maxLines = 1)
+                                            Text("2. Instalar", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                         }
                                     } else {
                                         if (isCurrentlyInstalled) {
@@ -712,13 +759,14 @@ fun AppsScreen(
                                                 onClick = { onUninstallOriginal(rule.packageName) },
                                                 enabled = !busy,
                                                 modifier = Modifier.height(40.dp),
-                                                shape = RoundedCornerShape(11.dp)
+                                                shape = RoundedCornerShape(11.dp),
+                                                contentPadding = PaddingValues(horizontal = 10.dp)
                                             ) {
-                                                Text("Desinstalar", maxLines = 1)
+                                                Text("Remover", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                             }
                                         }
                                         GradientActionButton(
-                                            text = "2. Instalar",
+                                            text = "2. Instalar & Realocar Dados",
                                             icon = Icons.Rounded.DownloadDone,
                                             brush = InjectorColors.SuccessGradient,
                                             contentColor = Color.White,
@@ -739,26 +787,44 @@ fun AppsScreen(
                                 onClick = { onLaunchApp(rule) },
                                 enabled = !busy,
                                 modifier = Modifier.weight(1f).height(40.dp),
-                                shape = RoundedCornerShape(11.dp)
+                                shape = RoundedCornerShape(11.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
                             ) {
                                 Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Abrir App", maxLines = 1)
+                                Text("Abrir App", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    if (vault?.hasVaultData == true) onRestoreGameData(rule.packageName)
+                                    else onBackupGameData(rule.packageName)
+                                },
+                                enabled = !busy,
+                                modifier = Modifier.weight(1f).height(40.dp),
+                                shape = RoundedCornerShape(11.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) {
+                                Text(
+                                    if (vault?.hasVaultData == true) "Realocar Dados" else "Proteger Dados",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1
+                                )
                             }
                             if (rule.forceVulkanAngle || api?.kind == GraphicsApiKind.OPENGL_ES) {
                                 FilledTonalButton(
                                     onClick = { onCopyAdbAngle(rule.packageName, true) },
                                     enabled = !busy,
-                                    modifier = Modifier.weight(1f).height(40.dp),
+                                    modifier = Modifier.height(40.dp),
                                     shape = RoundedCornerShape(11.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp),
                                     colors = ButtonDefaults.filledTonalButtonColors(
                                         containerColor = InjectorColors.Angle.copy(alpha = 0.16f),
                                         contentColor = InjectorColors.Angle
                                     )
                                 ) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("ADB ANGLE", maxLines = 1)
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(3.dp))
+                                    Text("ANGLE", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                                 }
                             }
                         }

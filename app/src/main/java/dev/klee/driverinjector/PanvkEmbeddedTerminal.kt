@@ -642,7 +642,7 @@ class PanvkEmbeddedTerminal(
         apt-get clean
 
         echo "[STAGE 3B] Atualizando Meson (>= 1.7.0), Ninja, Mako, PyYAML e Packaging via pip..."
-        python3 -m pip install --break-system-packages --no-cache-dir --upgrade \
+        python3 -m pip install --break-system-packages --ignore-installed --no-cache-dir --upgrade \
           meson ninja mako pyyaml packaging
         hash -r
 
@@ -907,7 +907,7 @@ class PanvkEmbeddedTerminal(
             val conn = (URL(UBUNTU_SUMS_URL).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
                 readTimeout = 10_000
-                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.4")
+                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.5")
             }
             try {
                 if (conn.responseCode in 200..299) {
@@ -935,7 +935,7 @@ class PanvkEmbeddedTerminal(
                 instanceFollowRedirects = false
                 connectTimeout = 20_000
                 readTimeout = 60_000
-                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.4")
+                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.5")
             }
             val code = conn.responseCode
             if (code in 301..308) {

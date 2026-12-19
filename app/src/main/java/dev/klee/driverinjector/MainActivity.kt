@@ -87,6 +87,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
     val installedRulePackages by vm.installedRulePackages.collectAsState()
     val installedEmbeddedStatus by vm.installedEmbeddedStatus.collectAsState()
     val rootBackups by vm.rootBackupPackages.collectAsState()
+    val gameDataVaults by vm.gameDataVaults.collectAsState()
     val noRootBundles by vm.noRootBundles.collectAsState()
     val externalPreview by vm.externalPreview.collectAsState()
     val externalBundle by vm.externalBundle.collectAsState()
@@ -225,6 +226,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                                 installedRulePackages = installedRulePackages,
                                 installedEmbeddedStatus = installedEmbeddedStatus,
                                 rootBackupPackages = rootBackups,
+                                gameDataVaults = gameDataVaults,
                                 noRootBundles = noRootBundles,
                                 externalPreview = externalPreview,
                                 externalBundle = externalBundle,
@@ -245,6 +247,8 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                                 onBuildNoRootApk = vm::buildNoRootApk,
                                 onInstallNoRootApk = vm::installNoRootBundle,
                                 onUninstallOriginal = vm::requestUninstallOriginal,
+                                onBackupGameData = vm::backupGameDataNow,
+                                onRestoreGameData = vm::restoreGameDataNow,
                                 onCopyAdbAngle = vm::copyAdbAngleCommand,
                                 onInspectExternalArchive = vm::inspectExternalArchive,
                                 onDismissExternalPreview = vm::dismissExternalPreview,

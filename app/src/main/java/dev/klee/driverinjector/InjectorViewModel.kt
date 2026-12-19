@@ -64,6 +64,9 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     private val _rootBackupPackages = MutableStateFlow<Set<String>>(emptySet())
     val rootBackupPackages = _rootBackupPackages.asStateFlow()
 
+    private val _gameDataVaults = MutableStateFlow<Map<String, GameDataVaultStatus>>(emptyMap())
+    val gameDataVaults = _gameDataVaults.asStateFlow()
+
     private val _noRootBundles = MutableStateFlow<Map<String, NoRootPatchedBundle>>(emptyMap())
     val noRootBundles = _noRootBundles.asStateFlow()
 
@@ -159,7 +162,11 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         val actionLabel = if (ev.isUninstall) "Desinstalar Original (${ev.packageName})" else "Instalar APK (${ev.packageName})"
         recordLog(actionLabel, ev.message, !ev.success)
         _feedback.value = UiFeedback(text = ev.message, isError = !ev.success)
-        refreshPatchedStates()
+        if (!ev.isUninstall && ev.success && ev.packageName.isNotBlank()) {
+            autoRestoreVaultIfPresent(ev.packageName)
+        } else {
+            refreshPatchedStates()
+        }
     }
 
     fun recheckRoot() = runTask {
@@ -186,6 +193,12 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
             showInfo("Root detectado! Modo 1-toque ativado.")
         }
         refreshPatchedStatesInternal(ctx)
+        // If user installed a patched APK via system installer, automatically restore any parked vault data!
+        val installedNow = _installedRulePackages.value
+        val parked = _gameDataVaults.value.keys.filter { installedNow.contains(it) }
+        for (pkg in parked) {
+            autoRestoreVaultIfPresent(pkg)
+        }
     }
 
     fun refreshAll() = runQuietTask {
@@ -208,7 +221,8 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun refreshPatchedStatesInternal(ctx: Context) {
-        val pkgs = _rules.value.map { it.packageName }
+        val pkgs = (_rules.value.map { it.packageName } + _noRootBundles.value.keys + listOfNotNull(_externalBundle.value?.packageName)).distinct()
+        val hasRoot = isEffectiveRootMode() && shell.rootCheck()
         val (installed, patched, embedded) = withContext(Dispatchers.IO) {
             Triple(
                 DriverInjectorEngine.detectInstalledPackages(ctx, pkgs),
@@ -216,9 +230,13 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
                 DriverInjectorEngine.inspectInstalledEmbeddedConfigs(ctx, pkgs)
             )
         }
+        val vaults = withContext(Dispatchers.IO) {
+            GameDataVault.inspectAllVaults(pkgs, hasRoot, shell)
+        }
         _installedRulePackages.value = installed
         _patchedPackages.value = patched
         _installedEmbeddedStatus.value = embedded
+        _gameDataVaults.value = vaults
         if (shell.rootCheck()) {
             val backups = withContext(Dispatchers.IO) {
                 pkgs.filter { DriverInjectorEngine.hasRootBackup(it, shell) }.toSet()
@@ -894,30 +912,121 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun requestUninstallOriginal(packageName: String) {
+    fun requestUninstallOriginal(packageName: String) = runTask {
         val ctx = getApplication<Application>().applicationContext
-        val ok = runCatching {
-            DriverInjectorEngine.uninstallViaPackageInstaller(ctx, packageName)
-            true
-        }.getOrElse { piErr ->
-            recordLog("Desinstalar ($packageName)", "PackageInstaller.uninstall falhou (${piErr.message}); tentando ACTION_DELETE...", false)
-            runCatching {
-                ctx.startActivity(DriverInjectorEngine.createUninstallIntent(packageName))
+        val hasRoot = isEffectiveRootMode() && shell.rootCheck()
+
+        // 1. Automatically protect game data (Android/data, Android/obb, Android/media) in KLEE_GameData_Vault BEFORE uninstalling!
+        _progressText.value = "Protegendo dados do jogo ($packageName) no Cofre KLEE..."
+        try {
+            val vaultRes = withContext(Dispatchers.IO) {
+                if (hasRoot) GameDataVault.backupGameDataRoot(packageName, shell)
+                else GameDataVault.backupGameDataNoRoot(packageName)
+            }
+            refreshPatchedStatesInternal(ctx)
+
+            if (vaultRes.needsAllFilesPermission) {
+                GameDataVault.openAllFilesAccessSettings(ctx)
+                recordLog("Cofre de Dados ($packageName)", vaultRes.message, true)
+                _feedback.value = UiFeedback(
+                    text = "${vaultRes.message} Depois toque novamente em '1. Proteger & Desinstalar'.",
+                    isError = true
+                )
+                return@runTask
+            }
+
+            if (vaultRes.movedCount > 0 || vaultRes.restrictedFolders.isNotEmpty()) {
+                recordLog("Cofre de Dados ($packageName)", vaultRes.message, !vaultRes.success)
+            }
+
+            // 2. Now launch Android's uninstall dialog with game data safely moved out of harm's way!
+            val ok = runCatching {
+                DriverInjectorEngine.uninstallViaPackageInstaller(ctx, packageName)
                 true
-            }.getOrElse {
+            }.getOrElse { piErr ->
+                recordLog("Desinstalar ($packageName)", "PackageInstaller.uninstall falhou (${piErr.message}); tentando ACTION_DELETE...", false)
                 runCatching {
-                    ctx.startActivity(DriverInjectorEngine.createAppSettingsIntent(packageName))
+                    ctx.startActivity(DriverInjectorEngine.createUninstallIntent(packageName))
                     true
-                }.getOrDefault(false)
+                }.getOrElse {
+                    runCatching {
+                        ctx.startActivity(DriverInjectorEngine.createAppSettingsIntent(packageName))
+                        true
+                    }.getOrDefault(false)
+                }
+            }
+
+            if (ok) {
+                val vaultHint = if (vaultRes.movedCount > 0) "🛡 ${vaultRes.message} " else if (vaultRes.restrictedFolders.isNotEmpty()) "⚠ ${vaultRes.message} " else ""
+                _feedback.value = UiFeedback(
+                    text = "${vaultHint}Confirme a desinstalação de $packageName e toque em '2. Instalar' — seus dados serão realocados automaticamente!",
+                    isError = false
+                )
+            } else {
+                val err = "Não foi possível abrir o desinstalador para $packageName. Remova manualmente em Configurações > Apps."
+                recordLog("Desinstalar ($packageName)", err, true)
+                _feedback.value = UiFeedback(text = err, isError = true)
+            }
+        } finally {
+            _progressText.value = null
+        }
+    }
+
+    fun backupGameDataNow(packageName: String) = runTask {
+        val ctx = getApplication<Application>().applicationContext
+        val hasRoot = isEffectiveRootMode() && shell.rootCheck()
+        _progressText.value = "Movendo dados de $packageName para o Cofre KLEE..."
+        try {
+            val res = withContext(Dispatchers.IO) {
+                if (hasRoot) GameDataVault.backupGameDataRoot(packageName, shell)
+                else GameDataVault.backupGameDataNoRoot(packageName)
+            }
+            if (res.needsAllFilesPermission) {
+                GameDataVault.openAllFilesAccessSettings(ctx)
+            }
+            refreshPatchedStatesInternal(ctx)
+            recordLog("Mover Dados p/ Cofre ($packageName)", res.message, !res.success)
+            _feedback.value = UiFeedback(text = res.message, isError = !res.success)
+        } finally {
+            _progressText.value = null
+        }
+    }
+
+    fun restoreGameDataNow(packageName: String) = runTask {
+        val ctx = getApplication<Application>().applicationContext
+        val hasRoot = isEffectiveRootMode() && shell.rootCheck()
+        _progressText.value = "Realocando dados de $packageName para o lugar original..."
+        try {
+            val res = withContext(Dispatchers.IO) {
+                if (hasRoot) GameDataVault.restoreGameDataRoot(packageName, shell)
+                else GameDataVault.restoreGameDataNoRoot(packageName)
+            }
+            if (res.needsAllFilesPermission) {
+                GameDataVault.openAllFilesAccessSettings(ctx)
+            }
+            refreshPatchedStatesInternal(ctx)
+            recordLog("Realocar Dados ($packageName)", res.message, !res.success)
+            _feedback.value = UiFeedback(text = res.message, isError = !res.success)
+        } finally {
+            _progressText.value = null
+        }
+    }
+
+    private fun autoRestoreVaultIfPresent(packageName: String) = runQuietTask {
+        val ctx = getApplication<Application>().applicationContext
+        val hasRoot = isEffectiveRootMode() && shell.rootCheck()
+        val st = withContext(Dispatchers.IO) { GameDataVault.inspectVaultStatus(packageName, hasRoot, shell) }
+        if (st.hasVaultData) {
+            val res = withContext(Dispatchers.IO) {
+                if (hasRoot) GameDataVault.restoreGameDataRoot(packageName, shell)
+                else GameDataVault.restoreGameDataNoRoot(packageName)
+            }
+            recordLog("Auto-Realocar Dados ($packageName)", res.message, !res.success)
+            if (res.movedCount > 0 || !res.success) {
+                _feedback.value = UiFeedback(text = "🛡 ${res.message}", isError = !res.success)
             }
         }
-        if (ok) {
-            showInfo("Confirme a desinstalação de $packageName e depois toque em '2. Instalar'.")
-        } else {
-            val err = "Não foi possível abrir o desinstalador para $packageName. Remova manualmente em Configurações > Apps."
-            recordLog("Desinstalar ($packageName)", err, true)
-            _feedback.value = UiFeedback(text = err, isError = true)
-        }
+        refreshPatchedStatesInternal(ctx)
     }
 
     fun copyAdbAngleCommand(packageName: String, enable: Boolean) {
