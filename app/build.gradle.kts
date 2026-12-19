@@ -15,11 +15,24 @@ android {
         // permitting no-root PRoot execution of Ubuntu 24.04 ARM64 compilers inside app storage.
         @Suppress("ExpiredTargetSdkVersion")
         targetSdk = 28
-        versionCode = 16
-        versionName = "1.6.3"
+        versionCode = 17
+        versionName = "1.6.4"
 
         ndk {
             abiFilters += "arm64-v8a"
+        }
+    }
+
+    signingConfigs {
+        // Fixed deterministic sideload signing key so every CI and local release updates smoothly in-place!
+        getByName("debug") {
+            storeFile = file("klee_sideload.jks")
+            storePassword = "klee_injector_sideload"
+            keyAlias = "klee_sideload"
+            keyPassword = "klee_injector_sideload"
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
         }
     }
 

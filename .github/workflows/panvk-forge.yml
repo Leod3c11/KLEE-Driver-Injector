@@ -101,11 +101,15 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential git curl wget unzip zip jq pkg-config \
-            meson ninja-build python3 python3-mako python3-yaml python3-packaging \
+            build-essential git curl wget unzip zip jq pkg-config cmake \
+            meson ninja-build python3 python3-pip python3-setuptools python3-wheel \
+            python3-mako python3-yaml python3-packaging python3-ply \
             bison flex glslang-tools spirv-tools \
             clang llvm-dev libclang-dev libclc-18-dev libllvmspirvlib-18-dev \
-            libelf-dev libzstd-dev zlib1g-dev libexpat1-dev
+            libelf-dev libzstd-dev zlib1g-dev libexpat1-dev libxml2-dev
+          sudo python3 -m pip install --break-system-packages --no-cache-dir --upgrade \
+            meson ninja mako pyyaml packaging
+          hash -r
           meson --version
           ninja --version
 

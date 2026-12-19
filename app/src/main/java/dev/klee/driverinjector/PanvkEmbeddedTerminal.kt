@@ -633,12 +633,18 @@ class PanvkEmbeddedTerminal(
         echo "[STAGE 3B] Atualizando apt e instalando Clang, LLVM 18, Meson, Ninja, Glslang e deps do Mesa..."
         apt-get update
         apt-get install -y --no-install-recommends \
-          ca-certificates build-essential git curl wget unzip zip xz-utils pkg-config \
-          meson ninja-build python3 python3-mako python3-yaml python3-packaging \
+          ca-certificates build-essential git curl wget unzip zip xz-utils pkg-config cmake \
+          meson ninja-build python3 python3-pip python3-setuptools python3-wheel \
+          python3-mako python3-yaml python3-packaging python3-ply \
           bison flex glslang-tools spirv-tools \
           clang llvm-dev libclang-dev libclc-18-dev libllvmspirvlib-18-dev \
-          libelf-dev zlib1g-dev libexpat1-dev
+          libelf-dev libzstd-dev zlib1g-dev libexpat1-dev libxml2-dev
         apt-get clean
+
+        echo "[STAGE 3B] Atualizando Meson (>= 1.7.0), Ninja, Mako, PyYAML e Packaging via pip..."
+        python3 -m pip install --break-system-packages --no-cache-dir --upgrade \
+          meson ninja mako pyyaml packaging
+        hash -r
 
         echo "[STAGE 3C] Extraindo Android NDK r30 ARM64 em /opt/android-ndk..."
         rm -rf /opt/android-ndk
@@ -647,13 +653,14 @@ class PanvkEmbeddedTerminal(
         rm -f /tmp/ndk.tar.xz
 
         echo "[STAGE 4] Validando toolchain completo..."
-        meson --version
-        ninja --version
-        clang --version | head -n 1
+        echo "  meson: $(meson --version) ($(command -v meson))"
+        echo "  ninja: $(ninja --version) ($(command -v ninja))"
+        echo "  glslang: $(glslangValidator --version | head -n 1)"
+        echo "  clang: $(clang --version | head -n 1)"
         NDK_BIN=$(ls -d /opt/android-ndk/toolchains/llvm/prebuilt/linux-*/bin | head -n 1)
-        "${'$'}NDK_BIN/aarch64-linux-android31-clang" --version | head -n 1
+        echo "  ndk-clang: $("${'$'}NDK_BIN/aarch64-linux-android31-clang" --version | head -n 1)"
         date -u > /opt/klee_panvk_env_ready
-        echo "[OK] Toolchain Ubuntu 24.04 + LLVM 18 + NDK r30 ARM64 validado!"
+        echo "[OK] Toolchain Ubuntu 24.04 + Meson atualizado + LLVM 18 + NDK r30 ARM64 validado!"
     """.trimIndent()
 
     private fun chrootMountPrelude(): String = """
@@ -900,7 +907,7 @@ class PanvkEmbeddedTerminal(
             val conn = (URL(UBUNTU_SUMS_URL).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
                 readTimeout = 10_000
-                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.3")
+                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.4")
             }
             try {
                 if (conn.responseCode in 200..299) {
@@ -928,7 +935,7 @@ class PanvkEmbeddedTerminal(
                 instanceFollowRedirects = false
                 connectTimeout = 20_000
                 readTimeout = 60_000
-                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.3")
+                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.4")
             }
             val code = conn.responseCode
             if (code in 301..308) {
