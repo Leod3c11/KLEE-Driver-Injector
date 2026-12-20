@@ -479,7 +479,10 @@ class PanvkEmbeddedTerminal(
                   PYTHONUNBUFFERED=1 \
                   MALLOC_ARENA_MAX=2 \
                   KLEE_BUILD_JOBS=$effectiveJobs \
-                  PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+                  RUSTUP_HOME=/opt/rustup \
+                  CARGO_HOME=/opt/cargo \
+                  LIBCLANG_PATH=/usr/lib/llvm-18/lib \
+                  PATH=/opt/cargo/bin:/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
                   ANDROID_NDK_HOME=/opt/android-ndk \
                   ANDROID_NDK_ROOT=/opt/android-ndk \
                   WORKDIR=/root/panvk_work_${safeName} \
@@ -533,7 +536,8 @@ class PanvkEmbeddedTerminal(
                     unset LD_PRELOAD LD_LIBRARY_PATH
                     chroot "$CHROOT_ROOTFS_DIR" /usr/bin/env -i \
                       HOME=/root USER=root TERM=xterm-256color \
-                      PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+                      RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo LIBCLANG_PATH=/usr/lib/llvm-18/lib \
+                      PATH=/opt/cargo/bin:/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
                       ANDROID_NDK_HOME=/opt/android-ndk ANDROID_NDK_ROOT=/opt/android-ndk \
                       /bin/bash -c '$escaped'
                 """.trimIndent()
@@ -562,6 +566,10 @@ class PanvkEmbeddedTerminal(
               p=$(command -v "${'$'}t" 2>/dev/null || true)
               if [ -n "${'$'}p" ]; then echo "[OK] ${'$'}t -> ${'$'}p"; else echo "[FALTA] ${'$'}t"; fi
             done
+            for t in rustc bindgen; do
+              p=$(command -v "${'$'}t" 2>/dev/null || true)
+              if [ -n "${'$'}p" ]; then echo "[OK] ${'$'}t -> ${'$'}p (${'$'}("${'$'}t" --version 2>/dev/null | head -n1))"; else echo "[AUTO Mesa 27+] ${'$'}t (será instalado automaticamente se compilar Mesa 27+/Kraid)"; fi
+            done
             NDK_BIN=$(ls -d /opt/android-ndk/toolchains/llvm/prebuilt/linux-*/bin 2>/dev/null | head -n1)
             if [ -n "${'$'}NDK_BIN" ]; then
               echo "[OK] NDK ARM64 -> ${'$'}NDK_BIN"
@@ -583,7 +591,8 @@ class PanvkEmbeddedTerminal(
                     unset LD_PRELOAD LD_LIBRARY_PATH
                     chroot "$CHROOT_ROOTFS_DIR" /usr/bin/env -i \
                       HOME=/root USER=root \
-                      PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+                      RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo LIBCLANG_PATH=/usr/lib/llvm-18/lib \
+                      PATH=/opt/cargo/bin:/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
                       ANDROID_NDK_HOME=/opt/android-ndk \
                       /bin/bash -c '$escaped'
                 """.trimIndent()
@@ -707,7 +716,10 @@ class PanvkEmbeddedTerminal(
             "MALLOC_ARENA_MAX=2",
             "KLEE_PROOT=1",
             "NINJA_STATUS=[%f/%t] ",
-            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "RUSTUP_HOME=/opt/rustup",
+            "CARGO_HOME=/opt/cargo",
+            "LIBCLANG_PATH=/usr/lib/llvm-18/lib",
+            "PATH=/opt/cargo/bin:/root/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "ANDROID_NDK_HOME=/opt/android-ndk",
             "ANDROID_NDK_ROOT=/opt/android-ndk"
         )
