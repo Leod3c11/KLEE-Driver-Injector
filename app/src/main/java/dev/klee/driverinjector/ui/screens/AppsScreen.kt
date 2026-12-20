@@ -139,7 +139,7 @@ fun AppsScreen(
         SectionHeader(
             title = "KLEE Injector",
             subtitle = s.appsHeaderSubtitle,
-            badge = "v1.6.8",
+            badge = "v1.6.9",
             icon = Icons.Rounded.Memory,
             iconAccent = modeAccent,
             trailing = {

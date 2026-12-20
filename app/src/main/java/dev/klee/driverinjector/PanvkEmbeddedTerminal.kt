@@ -175,7 +175,7 @@ class PanvkEmbeddedTerminal(
         val mesonLog = findLatestMesonLog(st.useRootShell && lastKnownHasRoot)
 
         return buildString {
-            appendLine("=== KLEE PanVK Forge — Driver Compilation Log (v1.6.8) ===")
+            appendLine("=== KLEE PanVK Forge — Driver Compilation Log (v1.6.9) ===")
             appendLine("Timestamp: $nowIso")
             appendLine("Device: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} (${android.os.Build.DEVICE})")
             appendLine("Fingerprint: ${android.os.Build.FINGERPRINT}")
@@ -205,7 +205,7 @@ class PanvkEmbeddedTerminal(
                 appendLine(mesonLog.second)
             }
             appendLine()
-            appendLine("=== END OF KLEE PANVK COMPILATION LOG (v1.6.8) ===")
+            appendLine("=== END OF KLEE PANVK COMPILATION LOG (v1.6.9) ===")
         }
     }
 
@@ -253,6 +253,7 @@ class PanvkEmbeddedTerminal(
         }
         activeJob?.cancel()
         activeJob = null
+        PanvkBuildKeepAliveService.stop(context)
         if (_state.value.useRootShell && lastKnownHasRoot) {
             scope.launch(Dispatchers.IO) {
                 runQuickRootCheck("pkill -9 -f 'build_panvk|ninja|meson|clang|apt-get|tar' 2>/dev/null || true")
@@ -279,6 +280,7 @@ class PanvkEmbeddedTerminal(
         }
 
         val engineLabel = if (useRootChroot) "Root Chroot" else "PRoot Sem Root"
+        PanvkBuildKeepAliveService.start(context, "Preparando Ambiente ($engineLabel)...")
         _state.value = _state.value.copy(
             running = true,
             useRootShell = useRootChroot,
@@ -391,6 +393,7 @@ class PanvkEmbeddedTerminal(
                     appendLine("[ERR] Falha no setup automático: ${t.message ?: t.javaClass.simpleName}", TerminalLineKind.ERROR)
                 }
             } finally {
+                PanvkBuildKeepAliveService.stop(context)
                 val (envReady, ndkReady) = probeBackendReadiness(useRootChroot)
                 _state.value = _state.value.copy(
                     running = false,
@@ -626,10 +629,10 @@ class PanvkEmbeddedTerminal(
         }
         runCatching { Os.chmod(File(prootRootfsDir, "tmp").absolutePath, 0x1FF) } // 0777
 
-        // DNS + localhost
+        // DNS + localhost (resilient resolvers + short timeout to avoid wrapdb/github stalls)
         val resolv = File(prootRootfsDir, "etc/resolv.conf")
         if (resolv.exists() || isSymlink(resolv)) resolv.delete()
-        resolv.writeText("nameserver 1.1.1.1\nnameserver 8.8.8.8\n")
+        resolv.writeText("options timeout:2 attempts:3\nnameserver 1.1.1.1\nnameserver 8.8.8.8\nnameserver 9.9.9.9\n")
         File(prootRootfsDir, "etc/hosts").writeText("127.0.0.1 localhost\n::1 localhost\n")
 
         // Disable APT user dropping (_apt fails inside PRoot) & speed up dpkg I/O
@@ -690,9 +693,14 @@ class PanvkEmbeddedTerminal(
             "/usr/bin/env", "-i",
             "HOME=/root",
             "USER=root",
+            "TMPDIR=/tmp",
             "TERM=xterm-256color",
             "LANG=C.UTF-8",
             "DEBIAN_FRONTEND=noninteractive",
+            "PYTHONUNBUFFERED=1",
+            "MALLOC_ARENA_MAX=2",
+            "KLEE_PROOT=1",
+            "NINJA_STATUS=[%f/%t] ",
             "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
             "ANDROID_NDK_HOME=/opt/android-ndk",
             "ANDROID_NDK_ROOT=/opt/android-ndk"
@@ -993,7 +1001,7 @@ class PanvkEmbeddedTerminal(
             val conn = (URL(UBUNTU_SUMS_URL).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 10_000
                 readTimeout = 10_000
-                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.8")
+                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.9")
             }
             try {
                 if (conn.responseCode in 200..299) {
@@ -1021,7 +1029,7 @@ class PanvkEmbeddedTerminal(
                 instanceFollowRedirects = false
                 connectTimeout = 20_000
                 readTimeout = 60_000
-                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.8")
+                setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.9")
             }
             val code = conn.responseCode
             if (code in 301..308) {
@@ -1097,6 +1105,7 @@ class PanvkEmbeddedTerminal(
         label: String,
         onComplete: ((Int, File?) -> Unit)? = null
     ) {
+        PanvkBuildKeepAliveService.start(context, label)
         _state.value = _state.value.copy(
             running = true,
             activeLabel = label,
@@ -1132,6 +1141,7 @@ class PanvkEmbeddedTerminal(
                 }
             } finally {
                 activeProcess = null
+                PanvkBuildKeepAliveService.stop(context)
                 if (detectedZip == null) {
                     detectedZip = findLatestBuiltZip()
                 }
