@@ -108,7 +108,9 @@ fun PanvkForgeScreen(
     onClearTerminal: () -> Unit,
     onCopyTerminalOutput: () -> Unit,
     onExportCompileLog: (PanvkBuildRecipe?, (File, String) -> Unit) -> Unit,
-    onImportBuiltZip: (String) -> Unit
+    onImportBuiltZip: (String) -> Unit,
+    onSaveBuiltZipToDownloads: (String) -> Unit,
+    onSaveDriverToDownloads: (VulkanDriverPackage) -> Unit
 ) {
     val context = LocalContext.current
     val s = LocalAppStrings.current
@@ -127,6 +129,7 @@ fun PanvkForgeScreen(
     var buildType by remember { mutableStateOf("release") }
     var androidApi by remember { mutableIntStateOf(31) }
     var cpuTuning by remember { mutableStateOf("armv8.2-a+fp16+dotprod") }
+    var parallelJobs by remember { mutableIntStateOf(0) } // 0 = Max Turbo (all device cores)
     var enableLto by remember { mutableStateOf(false) }
     var align16k by remember { mutableStateOf(true) }
     var enableGralloc by remember { mutableStateOf(true) }
@@ -150,7 +153,7 @@ fun PanvkForgeScreen(
 
     val currentRecipe = remember(
         buildName, sourcePreset, customRepoUrl, gitRef, archProfile, buildType,
-        androidApi, cpuTuning, enableLto, align16k, enableGralloc, stripSymbols,
+        androidApi, cpuTuning, parallelJobs, enableLto, align16k, enableGralloc, stripSymbols,
         extraMesonArgs, customPatchUrl, publishRelease
     ) {
         PanvkBuildRecipe(
@@ -162,6 +165,7 @@ fun PanvkForgeScreen(
             buildType = buildType,
             androidApi = androidApi,
             cpuTuning = cpuTuning,
+            parallelJobs = parallelJobs,
             enableLto = enableLto,
             align16k = align16k,
             enableGralloc = enableGralloc,
@@ -365,6 +369,16 @@ fun PanvkForgeScreen(
                     onClick = { onProbeDriver(lastImportedPanvk) },
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedButton(
+                    onClick = { onSaveDriverToDownloads(lastImportedPanvk) },
+                    enabled = !busy,
+                    shape = RoundedCornerShape(11.dp),
+                    modifier = Modifier.fillMaxWidth().height(40.dp)
+                ) {
+                    Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(s.saveToDownloadsBtn, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
 
@@ -494,6 +508,28 @@ fun PanvkForgeScreen(
                     options = cpuOpts.map { it.second },
                     accent = InjectorColors.Angle,
                     onSelected = { label -> cpuTuning = cpuOpts.firstOrNull { it.second == label }?.first ?: "armv8.2-a+fp16+dotprod" }
+                )
+
+                val totalDeviceCores = remember { Runtime.getRuntime().availableProcessors().coerceIn(2, 32) }
+                val highCores = remember(totalDeviceCores) { (totalDeviceCores - 2).coerceAtLeast(4).coerceAtMost(totalDeviceCores) }
+                val coresOpts = remember(s, totalDeviceCores) {
+                    buildList {
+                        add(0 to "${s.coresTurboOpt} (${totalDeviceCores}x)")
+                        if (highCores != totalDeviceCores && highCores > 4) {
+                            add(highCores to "${s.coresBalancedOpt} (${highCores}x)")
+                        }
+                        if (totalDeviceCores > 4) {
+                            add(4 to "${s.coresBalancedOpt} (4x)")
+                        }
+                        add(2 to "${s.coresLowRamOpt} (2x)")
+                    }
+                }
+                SelectorBox(
+                    label = s.cpuCoresLabel,
+                    selectedText = coresOpts.firstOrNull { it.first == parallelJobs }?.second ?: coresOpts.first().second,
+                    options = coresOpts.map { it.second },
+                    accent = InjectorColors.Panvk,
+                    onSelected = { label -> parallelJobs = coresOpts.firstOrNull { it.second == label }?.first ?: 0 }
                 )
 
                 ForgeSwitchRow(
@@ -1173,34 +1209,51 @@ fun PanvkForgeScreen(
                     Text(s.exportCompileLogBtn, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 }
 
-                // Auto-detected compiled .adpkg.zip ready to import!
+                // Auto-detected compiled .adpkg.zip ready to import or save to Downloads!
                 if (!terminalState.detectedZipPath.isNullOrBlank()) {
                     val zipPath = terminalState.detectedZipPath
                     val zipName = zipPath.substringAfterLast('/')
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(InjectorColors.Success.copy(alpha = 0.14f))
                             .border(1.dp, InjectorColors.Success.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
                             .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(s.compiledDriverDetected, color = InjectorColors.SuccessBright, style = MaterialTheme.typography.labelLarge)
                             Text(zipName, color = InjectorColors.TextPrimary, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                        FilledTonalButton(
-                            onClick = { onImportBuiltZip(zipPath) },
-                            enabled = !busy,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = InjectorColors.Success,
-                                contentColor = Color.White
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Text(s.importBtn, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            FilledTonalButton(
+                                onClick = { onImportBuiltZip(zipPath) },
+                                enabled = !busy,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = InjectorColors.Success,
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier.weight(1f).height(38.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) {
+                                Text(s.importBtn, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { onSaveBuiltZipToDownloads(zipPath) },
+                                enabled = !busy,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.weight(1.3f).height(38.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) {
+                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(s.saveToDownloadsBtn, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }

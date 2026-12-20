@@ -283,6 +283,11 @@ object AppStringsPacks {
         verificationPrefix = "Verificación"
         mapsLabel = "Mapas"
         exportCompileLogBtn = "Enviar Registro de Compilación (.txt)"
+        saveToDownloadsBtn = "Guardar en Descargas (.zip)"
+        cpuCoresLabel = "Núcleos de CPU al compilar (Velocidad)"
+        coresTurboOpt = "Turbo Máximo (Todos los núcleos)"
+        coresBalancedOpt = "Equilibrado"
+        coresLowRamOpt = "Seguro (Baja RAM)"
     }}
 
     val FR: AppStrings by lazy { appStrings {
@@ -561,6 +566,11 @@ object AppStringsPacks {
         verificationPrefix = "Vérification"
         mapsLabel = "Cartes"
         exportCompileLogBtn = "Envoyer le journal de compilation (.txt)"
+        saveToDownloadsBtn = "Enregistrer dans Téléchargements (.zip)"
+        cpuCoresLabel = "Cœurs CPU pour la compilation (Vitesse)"
+        coresTurboOpt = "Turbo Max (Tous les cœurs)"
+        coresBalancedOpt = "Équilibré"
+        coresLowRamOpt = "Économique (Faible RAM)"
     }}
 
     val DE: AppStrings by lazy { appStrings {
@@ -839,6 +849,11 @@ object AppStringsPacks {
         verificationPrefix = "Prüfung"
         mapsLabel = "Maps"
         exportCompileLogBtn = "Build-Protokoll senden (.txt)"
+        saveToDownloadsBtn = "In Downloads speichern (.zip)"
+        cpuCoresLabel = "CPU-Kerne für Kompilierung (Tempo)"
+        coresTurboOpt = "Max-Turbo (Alle Kerne)"
+        coresBalancedOpt = "Ausgewogen"
+        coresLowRamOpt = "Sicher (Wenig RAM)"
     }}
 
     val IT: AppStrings by lazy { appStrings {
@@ -1117,6 +1132,11 @@ object AppStringsPacks {
         verificationPrefix = "Verifica"
         mapsLabel = "Mappe"
         exportCompileLogBtn = "Invia log di compilazione (.txt)"
+        saveToDownloadsBtn = "Salva in Download (.zip)"
+        cpuCoresLabel = "Core CPU per compilazione (Velocità)"
+        coresTurboOpt = "Turbo Massimo (Tutti i core)"
+        coresBalancedOpt = "Bilanciato"
+        coresLowRamOpt = "Sicuro (Poca RAM)"
     }}
 
     val RU: AppStrings by lazy { appStrings {
@@ -1395,6 +1415,11 @@ object AppStringsPacks {
         verificationPrefix = "Проверка"
         mapsLabel = "Карты"
         exportCompileLogBtn = "Отправить лог сборки (.txt)"
+        saveToDownloadsBtn = "Сохранить в Загрузки (.zip)"
+        cpuCoresLabel = "Ядра CPU для сборки (Скорость)"
+        coresTurboOpt = "Макс. Турбо (Все ядра)"
+        coresBalancedOpt = "Сбалансированный"
+        coresLowRamOpt = "Экономный (Мало ОЗУ)"
     }}
 
     val ZH_CN: AppStrings by lazy { appStrings {
@@ -1673,6 +1698,11 @@ object AppStringsPacks {
         verificationPrefix = "验证"
         mapsLabel = "内存映射"
         exportCompileLogBtn = "导出并发送编译日志 (.txt)"
+        saveToDownloadsBtn = "保存到下载目录 (.zip)"
+        cpuCoresLabel = "编译使用的 CPU 核心数（速度）"
+        coresTurboOpt = "极速满核（全部核心）"
+        coresBalancedOpt = "均衡模式"
+        coresLowRamOpt = "省内存安全模式"
     }}
 
     val ZH_TW: AppStrings by lazy { appStrings(ZH_CN) {
@@ -1748,6 +1778,11 @@ object AppStringsPacks {
         actionHistoryTitle = "工作階段紀錄"
         emptyLogsText = "目前尚無操作紀錄。"
         exportCompileLogBtn = "匯出並傳送編譯日誌 (.txt)"
+        saveToDownloadsBtn = "儲存到下載資料夾 (.zip)"
+        cpuCoresLabel = "編譯使用的 CPU 核心數（速度）"
+        coresTurboOpt = "極速滿核（全部核心）"
+        coresBalancedOpt = "均衡模式"
+        coresLowRamOpt = "省記憶體安全模式"
     }}
 
     val JA: AppStrings by lazy { appStrings {
@@ -2026,6 +2061,11 @@ object AppStringsPacks {
         verificationPrefix = "検証"
         mapsLabel = "マップ"
         exportCompileLogBtn = "ビルドログを送信 (.txt)"
+        saveToDownloadsBtn = "ダウンロードに保存 (.zip)"
+        cpuCoresLabel = "ビルドに使用するCPUコア数（速度）"
+        coresTurboOpt = "最大ターボ（全コア使用）"
+        coresBalancedOpt = "バランス"
+        coresLowRamOpt = "省メモリ安全モード"
     }}
 
     val KO: AppStrings by lazy { appStrings {
@@ -2304,6 +2344,11 @@ object AppStringsPacks {
         verificationPrefix = "검증"
         mapsLabel = "맵"
         exportCompileLogBtn = "빌드 로그 전송 (.txt)"
+        saveToDownloadsBtn = "다운로드 폴더에 저장 (.zip)"
+        cpuCoresLabel = "빌드 CPU 코어 수 (속도)"
+        coresTurboOpt = "최대 터보 (모든 코어)"
+        coresBalancedOpt = "균형"
+        coresLowRamOpt = "저메모리 안전"
     }}
 
     val AR: AppStrings by lazy { appStrings {
@@ -2582,6 +2627,11 @@ object AppStringsPacks {
         verificationPrefix = "التحقق"
         mapsLabel = "الخرائط"
         exportCompileLogBtn = "إرسال سجل الترجمة (.txt)"
+        saveToDownloadsBtn = "حفظ في التنزيلات (.zip)"
+        cpuCoresLabel = "أنوية المعالج للترجمة (السرعة)"
+        coresTurboOpt = "أقصى سرعة (كل الأنوية)"
+        coresBalancedOpt = "متوازن"
+        coresLowRamOpt = "آمن (ذاكرة منخفضة)"
     }}
 
     val TR: AppStrings by lazy { appStrings {
@@ -2860,6 +2910,11 @@ object AppStringsPacks {
         verificationPrefix = "Doğrulama"
         mapsLabel = "Haritalar"
         exportCompileLogBtn = "Derleme Günlüğünü Gönder (.txt)"
+        saveToDownloadsBtn = "İndirilenlere Kaydet (.zip)"
+        cpuCoresLabel = "Derleme CPU Çekirdekleri (Hız)"
+        coresTurboOpt = "Maksimum Turbo (Tüm çekirdekler)"
+        coresBalancedOpt = "Dengeli"
+        coresLowRamOpt = "Güvenli (Düşük RAM)"
     }}
 
     val ID: AppStrings by lazy { appStrings {
@@ -3138,6 +3193,11 @@ object AppStringsPacks {
         verificationPrefix = "Verifikasi"
         mapsLabel = "Peta"
         exportCompileLogBtn = "Kirim Log Kompilasi (.txt)"
+        saveToDownloadsBtn = "Simpan ke Unduhan (.zip)"
+        cpuCoresLabel = "Inti CPU untuk Kompilasi (Kecepatan)"
+        coresTurboOpt = "Turbo Maksimal (Semua inti)"
+        coresBalancedOpt = "Seimbang"
+        coresLowRamOpt = "Aman (RAM Rendah)"
     }}
 
     val VI: AppStrings by lazy { appStrings {
@@ -3416,6 +3476,11 @@ object AppStringsPacks {
         verificationPrefix = "Xác minh"
         mapsLabel = "Bản đồ"
         exportCompileLogBtn = "Gửi Nhật Ký Biên Dịch (.txt)"
+        saveToDownloadsBtn = "Lưu vào Tải xuống (.zip)"
+        cpuCoresLabel = "Số nhân CPU biên dịch (Tốc độ)"
+        coresTurboOpt = "Tối đa Turbo (Tất cả nhân)"
+        coresBalancedOpt = "Cân bằng"
+        coresLowRamOpt = "An toàn (Ít RAM)"
     }}
 
     val HI: AppStrings by lazy { appStrings {
@@ -3694,5 +3759,10 @@ object AppStringsPacks {
         verificationPrefix = "सत्यापन"
         mapsLabel = "मैप्स"
         exportCompileLogBtn = "बिल्ड लॉग भेजें (.txt)"
+        saveToDownloadsBtn = "डाउनलोड में सहेजें (.zip)"
+        cpuCoresLabel = "कम्पाइलेशन के लिए CPU कोर (गति)"
+        coresTurboOpt = "मैक्स टर्बो (सभी कोर)"
+        coresBalancedOpt = "संतुलित"
+        coresLowRamOpt = "सुरक्षित (कम RAM)"
     }}
 }

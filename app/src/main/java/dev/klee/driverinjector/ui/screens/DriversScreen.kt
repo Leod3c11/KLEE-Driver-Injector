@@ -12,6 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Memory
@@ -45,6 +46,7 @@ fun DriversScreen(
     busy: Boolean,
     onImportZip: (android.net.Uri) -> Unit,
     onProbeDriver: (VulkanDriverPackage) -> Unit,
+    onSaveToDownloads: (VulkanDriverPackage) -> Unit,
     onDeleteDriver: (String) -> Unit
 ) {
     val s = LocalAppStrings.current
@@ -275,8 +277,13 @@ fun DriversScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        IconButton(onClick = { onDeleteDriver(drv.id) }, enabled = !busy) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = s.removeBtn, tint = InjectorColors.Danger, modifier = Modifier.size(19.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            IconButton(onClick = { onSaveToDownloads(drv) }, enabled = !busy, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Rounded.Download, contentDescription = s.saveToDownloadsBtn, tint = InjectorColors.Primary, modifier = Modifier.size(19.dp))
+                            }
+                            IconButton(onClick = { onDeleteDriver(drv.id) }, enabled = !busy, modifier = Modifier.size(34.dp)) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = s.removeBtn, tint = InjectorColors.Danger, modifier = Modifier.size(19.dp))
+                            }
                         }
                     }
 

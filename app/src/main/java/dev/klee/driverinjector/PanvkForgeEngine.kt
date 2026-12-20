@@ -12,9 +12,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 
 data class PanvkHardwareTelemetry(
     val gpuName: String = "Desconhecida",
@@ -54,6 +57,7 @@ data class PanvkBuildRecipe(
     val buildType: String = "release", // "release" | "debugoptimized" | "minsize"
     val androidApi: Int = 31,
     val cpuTuning: String = "armv8.2-a+fp16+dotprod",
+    val parallelJobs: Int = 0, // 0 = Turbo Max (all CPU cores), or explicit core count
     val enableLto: Boolean = false,
     val align16k: Boolean = true,
     val enableGralloc: Boolean = true,
@@ -569,17 +573,16 @@ object PanvkForgeEngine {
             appendLine("export PYTHONUNBUFFERED=1")
             appendLine("export MALLOC_ARENA_MAX=2")
             appendLine("export NINJA_STATUS='[%f/%t] '")
-            appendLine("# Limite seguro de jobs paralelos (evita Phantom Process Killer exit=137 e SIGBUS/OOM no Android)")
-            appendLine("NPROC=\"\$(nproc 2>/dev/null || echo 4)\"")
+            appendLine("# Força uso de mais núcleos do aparelho (Modo Turbo usa todos os cores com Clang integrado)")
+            appendLine("NPROC=\"\$(nproc 2>/dev/null || echo 8)\"")
             appendLine("MEM_KB=\"\$(awk '/MemTotal/ {print \$2}' /proc/meminfo 2>/dev/null || echo 8388608)\"")
-            appendLine("if [ \"\${KLEE_PROOT:-0}\" = \"1\" ]; then")
-            appendLine("  if [ \"\$MEM_KB\" -lt 7000000 ]; then JOBS=2; else JOBS=3; fi")
-            appendLine("elif [ \"\$ARCH\" = \"aarch64\" ] || [ \"\$ARCH\" = \"arm64\" ]; then")
-            appendLine("  JOBS=\"\$(( NPROC > 4 ? 4 : NPROC ))\"")
-            appendLine("else")
-            appendLine("  JOBS=\"\$NPROC\"")
-            appendLine("fi")
-            appendLine("echo \"[PanVK Forge] Jobs paralelos seguros: -j\$JOBS (cores=\$NPROC · RAM=\$((MEM_KB/1024))MB · PRoot=\${KLEE_PROOT:-0})\"")
+            if (recipe.parallelJobs > 0) {
+                appendLine("JOBS=${recipe.parallelJobs}")
+            } else {
+                appendLine("JOBS=\"\${KLEE_BUILD_JOBS:-\$NPROC}\"")
+            }
+            appendLine("[ \"\$JOBS\" -lt 1 ] 2>/dev/null && JOBS=\"\$NPROC\"")
+            appendLine("echo \"[PanVK Forge] Turbo Multi-Core: -j\$JOBS (núcleos=\$NPROC · RAM=\$((MEM_KB/1024))MB · PRoot=\${KLEE_PROOT:-0})\"")
             appendLine()
             appendLine("# 3. Clonar ou retomar fonte PanVK (build incremental preserva o progresso!)")
             appendLine("REPO_URL='$repoUrl'")
@@ -605,19 +608,27 @@ object PanvkForgeEngine {
                 appendLine("SO_PATH=\"\$(find dist build -name 'libvulkan_panfrost.so' | head -n1)\"")
             } else {
                 appendLine("# 4. Estágio 1 — Compilar ferramentas host (mesa_clc, vtn_bindgen2, panfrost_compile)")
+                appendLine("# Usa Clang (1 processo por job em vez de 3 do GCC) + -O1 -Ddebug=false para máxima velocidade em todos os cores!")
                 appendLine("if [ -x build-host/bin/mesa_clc ] && [ -x build-host/bin/vtn_bindgen2 ] && [ -x build-host/bin/panfrost_compile ]; then")
                 appendLine("  echo '[PanVK Forge] Estágio 1 já concluído em cache — pulando direto para Estágio 2 (Android ARM64)!'")
                 appendLine("else")
                 appendLine("  if [ ! -f build-host/build.ninja ]; then")
                 appendLine("    rm -rf build-host")
-                appendLine("    meson setup build-host -Dbuildtype=release -Doptimization=2 -Ddebug=false \\")
+                appendLine("    HOST_CC=\"\"; HOST_CXX=\"\"")
+                appendLine("    if command -v clang >/dev/null 2>&1 && command -v clang++ >/dev/null 2>&1; then")
+                appendLine("      HOST_CC=\"clang\"; HOST_CXX=\"clang++\"")
+                appendLine("      echo '[PanVK Forge] Estágio 1 acelerado com Clang 18 (-O1 -pipe · 1 processo/core)'")
+                appendLine("    fi")
+                appendLine("    CC=\"\${HOST_CC:-cc}\" CXX=\"\${HOST_CXX:-c++}\" meson setup build-host \\")
+                appendLine("      -Dbuildtype=release -Doptimization=1 -Ddebug=false \\")
+                appendLine("      -Dc_args=-pipe -Dcpp_args=-pipe \\")
                 appendLine("      -Dmesa-clc=enabled -Dprecomp-compiler=enabled \\")
                 appendLine("      -Dvulkan-drivers=panfrost -Dgallium-drivers= -Dplatforms= -Dllvm=enabled \\")
                 appendLine("      -Dgles1=disabled -Dgles2=disabled -Degl=disabled -Dglx=disabled -Dgbm=disabled \\")
                 appendLine("      -Dtools= -Dvideo-codecs= -Dallow-fallback-for=libdrm --force-fallback-for=libdrm \\")
                 appendLine("      -Dlibdrm:default_library=static")
                 appendLine("  else")
-                appendLine("    echo '[PanVK Forge] Retomando Estágio 1 (build-host) do ponto onde parou...'")
+                appendLine("    echo '[PanVK Forge] Retomando Estágio 1 (build-host) com -j'\"\$JOBS\"'...'")
                 appendLine("    meson configure build-host -Ddebug=false || true")
                 appendLine("  fi")
                 appendLine("  ninja -j\"\$JOBS\" -C build-host src/compiler/clc/mesa_clc src/compiler/spirv/vtn_bindgen2 src/panfrost/clc/panfrost_compile")
@@ -647,8 +658,8 @@ object PanvkForgeEngine {
                 appendLine("strip = '\$BIN/llvm-strip'")
                 appendLine("pkg-config = 'pkg-config'")
                 appendLine("[built-in options]")
-                appendLine("c_args = ['-march=${recipe.cpuTuning}']")
-                appendLine("cpp_args = ['-march=${recipe.cpuTuning}']")
+                appendLine("c_args = ['-march=${recipe.cpuTuning}', '-pipe']")
+                appendLine("cpp_args = ['-march=${recipe.cpuTuning}', '-pipe']")
                 appendLine("c_link_args = [$linkArgs]")
                 appendLine("cpp_link_args = [$linkArgs]")
                 appendLine("[properties]")
@@ -672,7 +683,7 @@ object PanvkForgeEngine {
                 appendLine("    -Dallow-fallback-for=libdrm,perfetto --force-fallback-for=expat,libdrm,zlib \\")
                 appendLine("    -Dlibdrm:default_library=static -Dexpat:default_library=static -Dzlib:default_library=static ${recipe.extraMesonArgs.trim()}")
                 appendLine("else")
-                appendLine("  echo '[PanVK Forge] Retomando Estágio 2 (build-android) do ponto onde parou...'")
+                appendLine("  echo '[PanVK Forge] Retomando Estágio 2 (build-android) com -j'\"\$JOBS\"'...'")
                 appendLine("fi")
                 appendLine("ninja -j\"\$JOBS\" -C build-android src/panfrost/vulkan/libvulkan_panfrost.so")
                 appendLine("SO_PATH=\"\$PWD/build-android/src/panfrost/vulkan/libvulkan_panfrost.so\"")
@@ -698,6 +709,81 @@ object PanvkForgeEngine {
             appendLine("EOF")
             appendLine("(cd \"\$WORKDIR/pkg\" && zip -9 -r \"\$OUT_DIR/${safeName}.adpkg.zip\" .)")
             appendLine("echo \"[OK] Driver PanVK pronto em: \$OUT_DIR/${safeName}.adpkg.zip\"")
+        }
+    }
+
+    /**
+     * Saves any compiled driver .adpkg.zip into public Download/KLEE-Driver-Injector/Drivers/
+     * using MediaStore (zero permissions needed on Android 10–17!) with legacy fallback.
+     */
+    fun saveZipFileToDownloads(context: Context, zipFile: File, displayFileName: String = zipFile.name): String {
+        val cleanName = displayFileName.replace(Regex("[^A-Za-z0-9._-]"), "_").let {
+            if (it.endsWith(".zip", ignoreCase = true)) it else "$it.adpkg.zip"
+        }
+        val relPath = "${Environment.DIRECTORY_DOWNLOADS}/KLEE-Driver-Injector/Drivers"
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            runCatching {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, cleanName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "application/zip")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                }
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    resolver.openOutputStream(uri)?.use { out ->
+                        FileInputStream(zipFile).use { input -> input.copyTo(out) }
+                    }
+                    return "Download/KLEE-Driver-Injector/Drivers/$cleanName"
+                }
+            }
+        }
+        val dlDir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "KLEE-Driver-Injector/Drivers"
+        ).apply { mkdirs() }
+        val target = File(dlDir, cleanName)
+        zipFile.copyTo(target, overwrite = true)
+        return target.absolutePath
+    }
+
+    /**
+     * Packages an imported VulkanDriverPackage (PanVK, Wrapper, Turnip) into an AdrenoTools .adpkg.zip
+     * and saves it directly to Download/KLEE-Driver-Injector/Drivers/.
+     */
+    fun exportDriverPackageToDownloads(context: Context, driver: VulkanDriverPackage): String {
+        val dir = File(driver.installDir)
+        if (!dir.isDirectory) error("Arquivos do driver não encontrados: ${driver.installDir}")
+        val safeBase = driver.name.ifBlank { "KLEE_Driver" }.replace(Regex("[^A-Za-z0-9._-]"), "_").take(48)
+        val tmpZip = File(context.cacheDir, "${safeBase}_export.adpkg.zip")
+        try {
+            ZipOutputStream(FileOutputStream(tmpZip)).use { zos ->
+                val files = dir.listFiles()?.filter { it.isFile } ?: emptyList()
+                var hasMeta = false
+                for (f in files) {
+                    if (f.name.equals("meta.json", ignoreCase = true)) hasMeta = true
+                    zos.putNextEntry(ZipEntry(f.name))
+                    FileInputStream(f).use { it.copyTo(zos) }
+                    zos.closeEntry()
+                }
+                if (!hasMeta) {
+                    val meta = JSONObject().apply {
+                        put("schemaVersion", 1)
+                        put("name", driver.name)
+                        put("description", driver.description)
+                        put("author", driver.author.ifBlank { "KLEE Driver Injector" })
+                        put("driverVersion", driver.version.ifBlank { "1.0" })
+                        put("libraryName", driver.primaryLibName)
+                    }.toString(2)
+                    zos.putNextEntry(ZipEntry("meta.json"))
+                    zos.write(meta.toByteArray(Charsets.UTF_8))
+                    zos.closeEntry()
+                }
+            }
+            return saveZipFileToDownloads(context, tmpZip, "${safeBase}.adpkg.zip")
+        } finally {
+            runCatching { tmpZip.delete() }
         }
     }
 
@@ -735,7 +821,7 @@ object PanvkForgeEngine {
             readTimeout = 20_000
             setRequestProperty("Accept", "application/vnd.github+json")
             setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-            setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.6.9")
+            setRequestProperty("User-Agent", "KLEE-Driver-Injector/1.7.0")
             if (!token.isNullOrBlank()) {
                 setRequestProperty("Authorization", "Bearer $token")
             }

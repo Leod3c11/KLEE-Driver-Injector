@@ -312,6 +312,11 @@ class AppStrings internal constructor(b: Builder) {
     val verificationPrefix: String = b.verificationPrefix
     val mapsLabel: String = b.mapsLabel
     val exportCompileLogBtn: String = b.exportCompileLogBtn
+    val saveToDownloadsBtn: String = b.saveToDownloadsBtn
+    val cpuCoresLabel: String = b.cpuCoresLabel
+    val coresTurboOpt: String = b.coresTurboOpt
+    val coresBalancedOpt: String = b.coresBalancedOpt
+    val coresLowRamOpt: String = b.coresLowRamOpt
 
     class Builder(base: AppStrings? = null) {
         var navApps: String = base?.navApps ?: ""
@@ -589,6 +594,11 @@ class AppStrings internal constructor(b: Builder) {
         var verificationPrefix: String = base?.verificationPrefix ?: ""
         var mapsLabel: String = base?.mapsLabel ?: ""
         var exportCompileLogBtn: String = base?.exportCompileLogBtn ?: ""
+        var saveToDownloadsBtn: String = base?.saveToDownloadsBtn ?: ""
+        var cpuCoresLabel: String = base?.cpuCoresLabel ?: ""
+        var coresTurboOpt: String = base?.coresTurboOpt ?: ""
+        var coresBalancedOpt: String = base?.coresBalancedOpt ?: ""
+        var coresLowRamOpt: String = base?.coresLowRamOpt ?: ""
 
         fun build(): AppStrings = AppStrings(this)
     }
@@ -928,6 +938,11 @@ object AppStringsCatalog {
         verificationPrefix = "Verificação"
         mapsLabel = "Mapas"
         exportCompileLogBtn = "Enviar Log de Compilação (.txt)"
+        saveToDownloadsBtn = "Salvar em Downloads (.zip)"
+        cpuCoresLabel = "Núcleos de CPU na Compilação (Velocidade)"
+        coresTurboOpt = "Turbo Máximo (Todos os núcleos)"
+        coresBalancedOpt = "Equilibrado"
+        coresLowRamOpt = "Econômico (Baixa RAM)"
     }}
 
     val EN: AppStrings by lazy { appStrings {
@@ -1206,5 +1221,10 @@ object AppStringsCatalog {
         verificationPrefix = "Verification"
         mapsLabel = "Maps"
         exportCompileLogBtn = "Share Compilation Log (.txt)"
+        saveToDownloadsBtn = "Save to Downloads (.zip)"
+        cpuCoresLabel = "CPU Cores for Compilation (Speed)"
+        coresTurboOpt = "Max Turbo (All cores)"
+        coresBalancedOpt = "Balanced"
+        coresLowRamOpt = "Safe (Low RAM)"
     }}
 }

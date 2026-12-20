@@ -291,6 +291,7 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                                     busy = busy,
                                     onImportZip = vm::importDriverZip,
                                     onProbeDriver = vm::probeDriver,
+                                    onSaveToDownloads = vm::saveDriverToDownloads,
                                     onDeleteDriver = vm::deleteDriver
                                 )
                                 "PANVK" -> PanvkForgeScreen(
@@ -322,7 +323,9 @@ private fun DriverInjectorApp(vm: InjectorViewModel, resumeTick: Int) {
                                     onClearTerminal = vm::clearTerminal,
                                     onCopyTerminalOutput = vm::copyTerminalOutput,
                                     onExportCompileLog = vm::exportPanvkCompileLog,
-                                    onImportBuiltZip = vm::importZipFileFromTerminal
+                                    onImportBuiltZip = vm::importZipFileFromTerminal,
+                                    onSaveBuiltZipToDownloads = vm::saveBuiltZipToDownloads,
+                                    onSaveDriverToDownloads = vm::saveDriverToDownloads
                                 )
                                 "WRAPPER" -> WrapperLabScreen(
                                     stockProfile = stockVulkanProfile,

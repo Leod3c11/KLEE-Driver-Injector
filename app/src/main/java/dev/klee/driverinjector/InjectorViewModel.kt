@@ -524,13 +524,40 @@ class InjectorViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun importZipFileFromTerminal(zipPath: String) = runTask {
+        val ctx = getApplication<Application>().applicationContext
         val f = File(zipPath)
         if (!f.isFile) error("Arquivo .zip não encontrado: $zipPath")
         val imported = withContext(Dispatchers.IO) { driverStore.importFromZip(Uri.fromFile(f)) }
+        val savedPath = withContext(Dispatchers.IO) {
+            runCatching { PanvkForgeEngine.saveZipFileToDownloads(ctx, f) }.getOrNull()
+        }
         _drivers.value = driverStore.loadDrivers()
         _lastImportedPanvk.value = imported
-        val msg = "PanVK compilado localmente '${imported.name}' importado (${imported.primaryLibName})!"
+        val dlNote = if (savedPath != null) " · Salvo em $savedPath" else ""
+        val msg = "PanVK '${imported.name}' importado (${imported.primaryLibName})$dlNote!"
         recordLog("Importar Build Local", msg, false)
+        _feedback.value = UiFeedback(text = msg, isError = false)
+    }
+
+    fun saveBuiltZipToDownloads(zipPath: String) = runTask {
+        val ctx = getApplication<Application>().applicationContext
+        val f = File(zipPath)
+        if (!f.isFile) error("Arquivo .zip não encontrado: $zipPath")
+        val savedPath = withContext(Dispatchers.IO) {
+            PanvkForgeEngine.saveZipFileToDownloads(ctx, f)
+        }
+        val msg = "Driver salvo em: $savedPath"
+        recordLog("Salvar Driver em Downloads", msg, false)
+        _feedback.value = UiFeedback(text = msg, isError = false)
+    }
+
+    fun saveDriverToDownloads(driver: VulkanDriverPackage) = runTask {
+        val ctx = getApplication<Application>().applicationContext
+        val savedPath = withContext(Dispatchers.IO) {
+            PanvkForgeEngine.exportDriverPackageToDownloads(ctx, driver)
+        }
+        val msg = "Driver '${driver.name}' salvo em: $savedPath"
+        recordLog("Salvar Driver em Downloads", msg, false)
         _feedback.value = UiFeedback(text = msg, isError = false)
     }
 
